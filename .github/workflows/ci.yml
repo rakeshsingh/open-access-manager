@@ -48,10 +48,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      CLI: npx --yes @devcontainers/cli@0.80.0
+      CLI: npx --yes @devcontainers/cli@0.93.0
     steps:
       - uses: actions/checkout@v4
-      - run: $CLI up --workspace-folder .
+      - run: timeout 300 $CLI up --workspace-folder .
       - name: Check the app answers and the worker has run
         run: |
           $CLI exec --workspace-folder . sh -c '
@@ -65,3 +65,7 @@ jobs:
             exit 1'
       - name: Run the tests there too
         run: $CLI exec --workspace-folder . sh -c '. ~/.oam/env && pytest -q'
+      - if: failure()
+        run: |
+          docker ps --all
+          for c in $(docker ps --all --quiet); do echo "== $c"; docker logs --tail 40 "$c"; done
