@@ -20,7 +20,9 @@ fi
 oam migrate
 oam import examples/company.json
 oam bootstrap --admin emp-00001
-healthy || setsid nohup oam serve >> ~/.oam/api.log 2>&1 < /dev/null 9>&- &
+# Listen on all of the container's addresses: Codespaces forwards the port from
+# outside the container. Who can reach it is set by the port's visibility.
+healthy || setsid nohup oam serve --host 0.0.0.0 >> ~/.oam/api.log 2>&1 < /dev/null 9>&- &
 working || setsid nohup oam worker >> ~/.oam/worker.log 2>&1 < /dev/null 9>&- &
 
 # Wait until both are up. Codespaces can stop processes that have not finished

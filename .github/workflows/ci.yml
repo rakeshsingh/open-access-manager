@@ -69,6 +69,11 @@ jobs:
             pkill -f "bin/oa[m] (serve|worker)"; sleep 2
             .devcontainer/start.sh && .devcontainer/start.sh | grep "already running" &&
             test "$(pgrep -fc "bin/oa[m] serve")" = 1 && test "$(pgrep -fc "bin/oa[m] worker")" = 1'
+      - name: Check the app can be reached from outside the container
+        run: |
+          db=$(docker ps --quiet --filter label=com.docker.compose.service=db)
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$db")
+          curl -fsS "http://$ip:8000/healthz"
       - name: Run the tests there too
         run: $CLI exec --workspace-folder . sh -c '. ~/.oam/env && pytest -q'
       - if: failure()
