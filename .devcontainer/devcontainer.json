@@ -6,6 +6,7 @@
   "hostRequirements": { "cpus": 2 },
   "postCreateCommand": ".devcontainer/install.sh",
   "postStartCommand": ".devcontainer/start.sh",
+  "postAttachCommand": ".devcontainer/start.sh",
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": { "label": "Access Manager", "onAutoForward": "openBrowserOnce" }
