@@ -268,6 +268,70 @@ def add_assignment(
     return row["id"]
 
 
+def add_members(
+    conn: Connection, actor: str, role_id: str, holders: list[tuple[str, str]],
+    valid_from: datetime | None = None, valid_until: datetime | None = None, reason: str = "",
+) -> int:  # fmt: skip
+    """Add several members with the same dates. Adds all of them or none."""
+    # A fixed order stops two overlapping requests from blocking each other.
+    for kind, holder in sorted(set(holders)):
+        try:
+            add_assignment(
+                conn, actor, role_id, "member",
+                holder if kind == "identity" else None, holder if kind == "role" else None,
+                valid_from, valid_until, reason,
+            )  # fmt: skip
+        except AppError as exc:
+            if len(holders) == 1 or exc.status in (403, 404):
+                raise
+            raise AppError(exc.status, f"{_name(conn, kind, holder)}: {exc.message}") from exc
+    return len(set(holders))
+
+
+def _name(conn: Connection, kind: str, holder: str) -> str:
+    query = (
+        "SELECT name FROM identity WHERE id = %s"
+        if kind == "identity"
+        else "SELECT name FROM role WHERE id = %s"
+    )
+    row = conn.execute(query, (holder,)).fetchone()
+    return row["name"] if row else holder
+
+
+def change_end(
+    conn: Connection, actor: str, assignment_id: str, valid_until: datetime | None
+) -> None:
+    """Extend, shorten or remove the end date of a current or scheduled membership."""
+    row = conn.execute(
+        "SELECT id::text AS id, role_id, holder_identity_id, holder_role_id, valid_from, "
+        "nullif(valid_until, 'infinity') AS valid_until FROM role_assignment "
+        "WHERE id::text = %s AND relation = 'member' AND valid_until > now() FOR UPDATE",
+        (assignment_id,),
+    ).fetchone()
+    if row is None:
+        raise AppError(404, "This membership was not found, or has already ended")
+    named = row["holder_role_id"] is None
+    role = _need(conn, row["role_id"], actor, "edit_members" if named else "manage")
+    if valid_until and valid_until <= max(datetime.now(UTC), row["valid_from"]):
+        raise AppError(422, "The end date must be in the future and after the start date")
+    if role["risk_tier"] == "high" and valid_until is None:
+        raise AppError(422, "Members of a high-risk role need an end date")
+    conn.execute(
+        "UPDATE role_assignment SET valid_until = coalesce(%s::timestamptz, 'infinity') "
+        "WHERE id::text = %s",
+        (valid_until, assignment_id),
+    )
+    audit(
+        conn, actor, "member.end_changed", row["role_id"], assignment=row["id"],
+        holder=row["holder_identity_id"] or row["holder_role_id"],
+        previous=row["valid_until"].isoformat() if row["valid_until"] else None,
+        until=valid_until.isoformat() if valid_until else None,
+    )  # fmt: skip
+    enqueue(conn, row["role_id"], "end_date_changed")
+    if valid_until:
+        enqueue(conn, row["role_id"], "member_expired", valid_until, URGENT)
+
+
 def end_assignment(conn: Connection, actor: str, assignment_id: str) -> None:
     row = conn.execute(
         "SELECT id::text AS id, role_id, relation, holder_identity_id, holder_role_id "

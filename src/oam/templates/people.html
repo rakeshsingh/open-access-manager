@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}People and agents, Access Manager{% endblock %}
+{% block main %}
+<h1>People and agents</h1>
+<div class="tools">
+  <nav class="filters" aria-label="Which kind">
+    {% for key, text in [('all', 'Everyone'), ('person', 'People'), ('agent', 'Agents'), ('system', 'System accounts')] %}
+    <a href="/people?kind={{ key }}{% if q %}&amp;q={{ q|urlencode }}{% endif %}"{% if kind == key %} aria-current="true"{% endif %}>{{ text }}</a>{% endfor %}
+  </nav>
+  <form method="get" class="find"><input type="hidden" name="kind" value="{{ kind }}">
+    <input type="search" name="q" value="{{ q }}" aria-label="Find a person or agent" placeholder="Name, ID or email"><button class="quiet">Find</button></form>
+</div>
+{% if found %}
+<table class="cards">
+  <thead><tr><th>Name</th><th>Job or sponsor</th><th class="num">Roles</th></tr></thead>
+  <tbody>{% for x in found %}<tr>
+    <td><a href="/identities/{{ x.id }}"><strong>{{ x.name }}</strong></a>{{ m.kind(x.kind) }}{% if x.status != 'active' %} <span class="tag">Inactive</span>{% endif %}<div class="help">{{ x.id }}</div></td>
+    <td>{% if x.kind == 'person' %}{{ [x.job_family, x.job_level and 'level %s'|format(x.job_level), x.department]|select|join(', ') }}
+      {%- elif x.sponsor_name %}Sponsored by {{ x.sponsor_name }}{% if x.sponsor_status == 'inactive' %} <span class="tag bad">Sponsor has left</span>{% endif %}{% else %}No sponsor{% endif %}</td>
+    <td class="num" data-label="Roles">{{ x.roles }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if found|length == 50 %}<p><a href="?kind={{ kind }}&amp;q={{ q|urlencode }}&amp;after={{ found[-1].id|urlencode }}">Next 50</a></p>{% endif %}
+{% else %}<p class="empty">Nothing matches{% if q %} “{{ q }}”{% endif %}.</p>{% endif %}
+{% endblock %}

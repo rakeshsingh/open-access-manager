@@ -17,7 +17,7 @@ HR and this service each own part of the data. Both publish to the lake, and a s
 
 Note the changes cursor **before** starting a full export, so nothing falls between the two. You may then see some changes twice, which is harmless if you load by ID.
 
-`role.members_changed` lists who was added and removed. Other events say only that something changed, so read the export again for details.
+`role.members_changed` lists who was added, who was removed and whose end date changed (`end_changed`). Other events say only that something changed, so read the export again for details.
 
 **Don't rely on this route for terminations.** A lake adds delay, so send urgent disables straight to the identity platform.
 

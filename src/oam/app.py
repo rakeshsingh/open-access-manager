@@ -2,9 +2,9 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from importlib import resources
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, Form, Request
 from fastapi.exceptions import RequestValidationError
@@ -42,37 +42,85 @@ def describe(rule: dict, names: dict[str, str] | None = None, top: bool = True) 
     if "reports_to" in rule:
         who = names.get(rule["reports_to"], rule["reports_to"])
         if rule.get("depth", "direct") == "all":
-            return f"Everyone below {who}"
-        return f"Direct reports of {who}"
+            return f"{'Everyone' if top else 'everyone'} below {who}"
+        return f"{'Direct' if top else 'direct'} reports of {who}"
     for key, word in (("all", " and "), ("any", " or ")):
         if key in rule:
-            text = word.join(describe(c, names, False) for c in rule[key])
+            parts = [describe(c, names, False) for c in rule[key]]
+            if top:
+                parts[0] = describe(rule[key][0], names)
+            text = word.join(parts)
             return text if top or len(rule[key]) == 1 else f"({text})"
     value = rule["value"]
     value = ", ".join(map(str, value)) if isinstance(value, list) else value
-    return f"{LABELS[rule['attr']]} {OP_LABELS[rule['op']]} {value}"
+    label = LABELS[rule["attr"]]
+    return f"{label if top else label.lower()} {OP_LABELS[rule['op']]} {value}"
 
 
 templates.env.globals.update(describe=describe, ATTRIBUTES=ATTRIBUTES, LABELS=LABELS)
 
 
-def show_time(t: datetime | None, last_day: bool = False) -> Markup | str:
+def show_time(t: datetime | None, kind: str = "stamp") -> Markup | str:
     """A time the browser rewrites in the reader's own time zone.
 
     Access that ends at midnight is shown by its last full day.
     """
     if t is None:
         return ""
-    shown = t - timedelta(seconds=1) if last_day else t
-    text = f"{shown.day} {shown:%b %Y}" + ("" if last_day else f", {shown:%H:%M} UTC")
-    kind = "day" if last_day else "stamp"
-    return Markup('<time datetime="{}" data-show="{}">{}</time>').format(
-        shown.isoformat(), kind, text
-    )
+    shown = t - timedelta(seconds=1) if kind == "end" else t
+    text = f"{shown.day} {shown:%b %Y, %H:%M} UTC"
+    return Markup('<time datetime="{}" data-show="{}">{}</time>').format(t.isoformat(), kind, text)
 
 
-templates.env.filters["day"] = lambda t: show_time(t, last_day=True)
+def time_left(end: datetime) -> str:
+    seconds = (end - datetime.now(UTC)).total_seconds()
+    for size, unit in ((86400, "day"), (3600, "hour"), (60, "minute")):
+        if seconds >= size:
+            n = int(seconds // size)
+            return f"{n} {unit}{'' if n == 1 else 's'} left"
+    return "Ending now"
+
+
+def time_share(start: datetime | None, end: datetime) -> int:
+    """Percentage of a time-limited membership still to run."""
+    now = datetime.now(UTC)
+    total = (end - (start or now)).total_seconds()
+    return max(0, min(100, round(100 * (end - now).total_seconds() / total))) if total > 0 else 0
+
+
+def history_line(e: dict) -> str:
+    """An audit entry as a sentence. The caller adds who did it, and when."""
+    d, who = e["detail"], e["holder_name"]
+    n = lambda count: "1 member" if count == 1 else f"{count:,} members"  # noqa: E731
+    lines = {
+        "role.created": "Created this role",
+        "role.archived": "Archived this role",
+        "rule.active": "Saved a new rule",
+        "rule.draft": "Proposed a new rule",
+        "rule.approved": "Approved the proposed rule",
+        "rule.rejected": "Turned down the proposed rule",
+        "rule.removed": "Removed the rule",
+        "member.added": f"Added {who} as a member",
+        "member.ended": f"Removed {who}",
+        "member.end_changed": f"Changed when {who}'s membership ends",
+        "owner.added": f"Made {who} an owner",
+        "owner.ended": f"Removed {who} as an owner",
+        "maintainer.added": f"Made {who} a maintainer",
+        "maintainer.ended": f"Removed {who} as a maintainer",
+        "excluded.added": f"Excluded {who}",
+        "excluded.ended": f"Lifted the exclusion for {who}",
+        "removal.held": f"Paused removing {n(d.get('removals', 0))} until someone reviews it",
+        "removal.approved": f"Approved removing {n(d.get('removals') or 0)}",
+        "members.changed": f"Updated members: {d.get('added')} added, {d.get('removed')} removed",
+    }
+    return lines.get(e["action"], e["action"])
+
+
+templates.env.filters["ends"] = lambda t: show_time(t, "end")
+templates.env.filters["starts"] = lambda t: show_time(t, "start")
 templates.env.filters["stamp"] = show_time
+templates.env.filters["parse_time"] = lambda t: datetime.fromisoformat(t) if t else None
+templates.env.globals.update(left=time_left, share=time_share, history_line=history_line)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -183,19 +231,31 @@ def pages(app: FastAPI) -> None:
         return response
 
     @app.get("/", include_in_schema=False)
-    def home(
+    def home(request: Request, conn: auth.Conn, me: auth.Person):
+        everything = None if roles.is_admin(conn, me["id"]) else me["id"]
+        return render(
+            request, conn, me, "home.html",
+            page="home", ending=queries.ending_soon(conn, everything),
+            access=queries.identity_roles(conn, me["id"]),
+            managed=queries.list_roles(conn, "", me["id"]),
+        )  # fmt: skip
+
+    @app.get("/roles", include_in_schema=False)
+    def role_list(
         request: Request, conn: auth.Conn, me: auth.Person, q: api.Search = "", mine: bool = False
     ):
         found = queries.list_roles(conn, q, me["id"] if mine else None)
-        return render(request, conn, me, "roles.html", roles=found, q=q, mine=mine)
+        return render(request, conn, me, "roles.html", page="roles", roles=found, q=q, mine=mine)
 
     @app.get("/roles/new", include_in_schema=False)
     def new_role(request: Request, conn: auth.Conn, me: auth.Person):
-        return render(request, conn, me, "role_new.html")
+        return render(request, conn, me, "role_new.html", page="roles")
 
     @app.get("/roles/{role_id}", include_in_schema=False)
     def role_page(
         request: Request, role_id: str, conn: auth.Conn, me: auth.Person,
+        tab: Literal["members", "rule", "owners", "exclusions", "history", "settings"] = "members",
+        show: Literal["all", "limited", "named", "rule", "nested"] = "all",
         q: api.Search = "", after: api.Search = "",
     ):  # fmt: skip
         role = queries.get_role(conn, role_id)
@@ -211,25 +271,37 @@ def pages(app: FastAPI) -> None:
                 "SELECT id, name FROM identity WHERE id = ANY(%s)", (list(managers),)
             )
         }
+        members = queries.list_members(conn, role_id, q, after, 50, show)
         return render(
             request, conn, me, "role.html",
-            role=role, rules=rules, names=names, by=by_relation, q=q, after=after,
-            members=queries.list_members(conn, role_id, q, after, 50),
+            page="roles", tab=tab, show=show, q=q, after=after,
+            role=role, rules=rules, names=names, by=by_relation,
+            members=members if tab == "members" else [],
+            counts=queries.member_counts(conn, role_id),
             can=roles.powers(conn, role_id, me["id"]),
-            audit=queries.recent_audit(conn, role_id),
+            audit=queries.recent_audit(conn, role_id) if tab == "history" else [],
         )  # fmt: skip
+
+    @app.get("/people", include_in_schema=False)
+    def people(
+        request: Request, conn: auth.Conn, me: auth.Person, q: api.Search = "",
+        kind: Literal["all", "person", "system", "agent"] = "all", after: api.Search = "",
+    ):  # fmt: skip
+        found = queries.list_identities(conn, q, kind, after, 50)
+        return render(request, conn, me, "people.html", page="people", found=found, q=q, kind=kind)
 
     @app.get("/identities/{identity_id}", include_in_schema=False)
     def identity_page(request: Request, identity_id: str, conn: auth.Conn, me: auth.Person):
         identity = queries.get_identity(conn, identity_id)
         if identity is None:
             raise AppError(404, "Identity not found")
+        can_grant = roles.is_admin(conn, me["id"]) or queries.list_roles(conn, "", me["id"])
         return render(
             request, conn, me, "identity.html",
-            identity=identity, roles=queries.identity_roles(conn, identity_id),
-            sponsored=queries.sponsored(conn, identity_id),
+            page="people", identity=identity, roles=queries.identity_roles(conn, identity_id),
+            sponsored=queries.sponsored(conn, identity_id), can_grant=bool(can_grant),
         )  # fmt: skip
 
     @app.get("/attention", include_in_schema=False)
     def attention_page(request: Request, conn: auth.Conn, me: auth.Person):
-        return render(request, conn, me, "attention.html")
+        return render(request, conn, me, "attention.html", page="attention")

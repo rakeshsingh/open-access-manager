@@ -11,10 +11,10 @@
 {% if me %}
 <header class="top">
   <a class="brand" href="/">Access Manager</a>
-  <nav>
-    <a href="/">Roles</a>
-    <a href="/?mine=true">My roles</a>
-    <a href="/attention">Needs attention{% if attention_count %} <span class="count">{{ attention_count }}</span>{% endif %}</a>
+  <nav aria-label="Main">
+    {% for key, url, text in [('home', '/', 'Home'), ('roles', '/roles', 'Roles'), ('people', '/people', 'People and agents'), ('attention', '/attention', 'Needs attention')] %}
+    <a href="{{ url }}"{% if page == key %} aria-current="page"{% endif %}>{{ text }}{% if key == 'attention' and attention_count %} <span class="count">{{ attention_count }}</span>{% endif %}</a>
+    {% endfor %}
   </nav>
   <form method="post" action="/sign-out" class="who">
     <a href="/identities/{{ me.id }}">{{ me.name }}</a>
@@ -26,5 +26,10 @@
 {% endif %}
 {% endif %}
 <main>{% block main %}{% endblock %}</main>
+<div id="toast" role="status"></div>
+<dialog id="confirm" aria-labelledby="confirm-text"><form method="dialog" class="stack">
+  <p id="confirm-text"></p>
+  <div class="actions"><button value="yes" class="danger"></button><button value="no" class="quiet" formnovalidate>Cancel</button></div>
+</form></dialog>
 </body>
 </html>

@@ -10,6 +10,7 @@ from .auth import Conn, Person, Service
 from .db import AppError
 from .identities import import_identities
 from .membership import preview
+from .rules import ATTRIBUTES
 
 router = APIRouter(prefix="/api/v1")
 
@@ -66,6 +67,22 @@ class AssignmentIn(Body):
     valid_from: AwareDatetime | None = None
     valid_until: AwareDatetime | None = None
     reason: LongText = ""
+
+
+class HolderIn(Body):
+    kind: Literal["identity", "role"]
+    id: Text
+
+
+class MembersIn(Body):
+    holders: Annotated[list[HolderIn], Field(min_length=1, max_length=200)]
+    valid_from: AwareDatetime | None = None
+    valid_until: AwareDatetime | None = None
+    reason: LongText = ""
+
+
+class EndIn(Body):
+    valid_until: AwareDatetime | None
 
 
 class DecisionIn(Body):
@@ -181,6 +198,21 @@ def post_assignment(role_id: str, body: AssignmentIn, conn: Conn, me: Person):
     return {"id": key}
 
 
+@router.post("/roles/{role_id}/members", status_code=201, tags=["assignments"])
+def post_members(role_id: str, body: MembersIn, conn: Conn, me: Person):
+    """Add up to 200 members with the same start, end and reason."""
+    holders = [(h.kind, h.id) for h in body.holders]
+    added = roles.add_members(
+        conn, me["id"], role_id, holders, body.valid_from, body.valid_until, body.reason
+    )
+    return {"added": added}
+
+
+@router.put("/assignments/{assignment_id}/end-date", status_code=204, tags=["assignments"])
+def put_end_date(assignment_id: str, body: EndIn, conn: Conn, me: Person):
+    roles.change_end(conn, me["id"], assignment_id, body.valid_until)
+
+
 @router.post("/assignments/{assignment_id}/end", status_code=204, tags=["assignments"])
 def post_end(assignment_id: str, conn: Conn, me: Person):
     roles.end_assignment(conn, me["id"], assignment_id)
@@ -199,5 +231,23 @@ def get_identity_roles(identity_id: str, conn: Conn, _: Person):
 
 
 @router.get("/search", tags=["identities"])
-def get_search(conn: Conn, _: Person, q: Search = ""):
-    return queries.search_holders(conn, q) if q.strip() else []
+def get_search(conn: Conn, me: Person, q: Search = "", grantable: bool = False):
+    """Find people, accounts, agents and roles. With `grantable`, only roles you can add to."""
+    if not q.strip():
+        return []
+    if grantable:
+        actor = None if roles.is_admin(conn, me["id"]) else me["id"]
+        found = queries.list_roles(conn, q, actor)[:20]
+        return [
+            {"id": r["id"], "name": r["name"], "kind": "role", "risk_tier": r["risk_tier"]}
+            for r in found
+        ]
+    return queries.search_holders(conn, q)
+
+
+@router.get("/attributes/{attribute}/values", tags=["rules"])
+def get_values(attribute: str, conn: Conn, _: Person):
+    """Values in use, to suggest while writing a rule."""
+    if attribute not in ATTRIBUTES:
+        raise AppError(404, "Unknown attribute")
+    return queries.attribute_values(conn, attribute)

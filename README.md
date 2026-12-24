@@ -2,10 +2,11 @@
 
 Decides who belongs to which role, and why. It covers people, system accounts and AI agents.
 
-- **Dynamic members:** rules such as "direct reports of X", "job family Y at level 6 or above" or "department A"
-- **Named members:** people, system accounts, agents or other roles, with optional start and end dates
+- **Time-bound membership:** add people, system accounts, agents or other roles for a day, a week, 30 days or until a date. Access ends by itself. You can extend it or start it later, and the home page lists what ends soon
+- **Rule-based membership:** people join and leave as their job changes, with rules such as "direct reports of X", "job family Y at level 6 or above" or "department A"
 - **Owners and maintainers** for each role, held by people or by other roles
 - **Exclusions** that always win
+- **High-risk roles** where everyone added needs an end date
 - **A reason for every membership**, plus an append-only audit log
 
 It needs only PostgreSQL. It doesn't sign users in to your apps or write to identity platforms. Other tools read its results through an API.
@@ -37,6 +38,16 @@ Open <http://localhost:8000> and choose the person marked **Admin**. The sample 
 
 To remove everything, including the data: `docker compose down --volumes`
 
+## Give someone access for a limited time
+
+1. Open a role and choose **Add members**. You can also choose **Give access** on the home page or on a person's page.
+2. Choose one or more people, system accounts or agents.
+3. Under **How long?**, choose today only, 1 week, 30 days, 90 days or a date. 30 days is the default.
+
+Their time left shows next to their name, with **Change end date** beside it. The role's **Time-limited** filter lists everyone whose access will end.
+
+Other systems can do the same with `POST /api/v1/roles/{id}/members` and `PUT /api/v1/assignments/{id}/end-date`.
+
 ## How it works
 
 Changes save immediately and queue a job. A background worker recalculates the affected roles and records the differences.
@@ -56,7 +67,7 @@ Rules match people only. Add system accounts and agents by name.
 | | Owner | Maintainer | Everyone signed in |
 |---|---|---|---|
 | See roles and members | Yes | Yes | Yes |
-| Add or end named members, add exclusions | Yes | Yes | No |
+| Add, extend or remove members, add exclusions | Yes | Yes | No |
 | Change rules, nest roles, lift exclusions, change owners, archive | Yes | No | No |
 
 Members of the `oam-admins` role can manage every role, and only they can create one.

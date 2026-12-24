@@ -1,28 +1,31 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
-{% block title %}{{ identity.name }} · Access Manager{% endblock %}
+{% block title %}{{ identity.name }}, Access Manager{% endblock %}
 {% block main %}
-<h1>{{ identity.name }}</h1>
-<p><code>{{ identity.id }}</code> <span class="tag">{{ identity.kind|capitalize }}</span>
-  {% if identity.status == 'active' %}<span class="tag good">Active</span>{% else %}<span class="tag bad">Inactive</span>{% endif %}</p>
+<div class="head">
+  <div><h1>{{ identity.name }}</h1>
+  <p>{{ m.kind(identity.kind) }}{% if identity.status != 'active' %} <span class="tag bad">Inactive</span>{% endif %} <span class="help">ID <code>{{ identity.id }}</code></span></p></div>
+  {% if can_grant and identity.status == 'active' %}<button type="button" data-open="grant">Give access</button>{% endif %}
+</div>
 <dl>
   {% for label, value in [('Email', identity.email), ('Department', identity.department), ('Job family', identity.job_family), ('Job level', identity.job_level), ('Location', identity.location)] if value is not none %}
   <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}
   {% if identity.manager_id %}<div><dt>Manager</dt><dd><a href="/identities/{{ identity.manager_id }}">{{ identity.manager_name }}</a></dd></div>{% endif %}
-  {% if identity.sponsor_id %}<div><dt>Sponsor</dt><dd><a href="/identities/{{ identity.sponsor_id }}">{{ identity.sponsor_name }}</a>{% if identity.sponsor_status == 'inactive' %} <span class="tag warn">Has left</span>{% endif %}</dd></div>{% endif %}
+  {% if identity.sponsor_id %}<div><dt>Sponsor</dt><dd><a href="/identities/{{ identity.sponsor_id }}">{{ identity.sponsor_name }}</a>{% if identity.sponsor_status == 'inactive' %} <span class="tag bad">Has left</span>{% endif %}</dd></div>{% endif %}
 </dl>
 <section>
-  <h2>Roles <span class="count plain">{{ roles|length }}</span></h2>
+  <h2>Access</h2>
   {% if roles %}
-  <div class="scroll"><table><thead><tr><th>Role</th><th>Why</th><th>Last day</th><th>Risk</th></tr></thead><tbody>
-    {% for r in roles %}<tr><td><a href="/roles/{{ r.id }}">{{ r.name }}</a></td>
-      <td>{% for s in r.sources %}{{ {'rule': 'Matches the rule', 'static': 'Added by name', 'nested': 'Through another role'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
-      <td>{{ r.valid_until|day or 'No end date' }}</td><td>{{ m.risk(r.risk_tier) }}</td></tr>{% endfor %}
-  </tbody></table></div>
+  <table class="cards"><thead><tr><th>Role</th><th>Why they have it</th><th>Access ends</th></tr></thead><tbody>
+    {% for r in roles %}<tr><td><a href="/roles/{{ r.id }}?q={{ identity.id|urlencode }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }}</td>
+      <td>{% for s in r.sources %}{{ {'rule': 'Matches the rule', 'static': 'Added directly', 'nested': 'Through another role'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{% if r.sources == ['rule'] %}<span class="help">When they stop matching</span>{% else %}{{ m.ends(r.valid_until, r.valid_from) }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table>
   {% else %}<p class="empty">No roles.</p>{% endif %}
 </section>
 {% if sponsored %}
-<section><h2>Sponsors</h2><ul class="entries">{% for s in sponsored %}
-  <li><div><a href="/identities/{{ s.id }}">{{ s.name }}</a> <span class="tag">{{ s.kind|capitalize }}</span>{% if s.status == 'inactive' %} <span class="tag">Inactive</span>{% endif %}</div></li>{% endfor %}</ul></section>
+<section><h2>Agents and accounts they sponsor</h2><ul class="entries">{% for s in sponsored %}
+  <li><div><a href="/identities/{{ s.id }}">{{ s.name }}</a> {{ m.kind(s.kind) }}{% if s.status == 'inactive' %} <span class="tag">Inactive</span>{% endif %}</div></li>{% endfor %}</ul></section>
 {% endif %}
+{% if can_grant and identity.status == 'active' %}{{ m.grant(who=identity) }}{% endif %}
 {% endblock %}
