@@ -1,0 +1,28 @@
+services:
+  app:
+    image: mcr.microsoft.com/devcontainers/python:3.13
+    command: sleep infinity
+    volumes: ["../..:/workspaces:cached"]
+    network_mode: service:db
+    environment:
+      # Reachable only from inside this development environment.
+      OAM_DATABASE_URL: postgresql://postgres:postgres@localhost/oam
+      OAM_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost/oam_test
+      OAM_AUTH_MODE: dev
+    depends_on:
+      db: { condition: service_healthy }
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: oam
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  db:

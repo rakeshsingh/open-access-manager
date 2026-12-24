@@ -24,6 +24,24 @@ def test_cross_site_requests_are_refused(world):
     assert world.client.post(url, headers={"Origin": "http://testserver"}).status_code == 409
 
 
+def test_works_behind_a_proxy_that_rewrites_the_host(world):
+    """Codespaces sends Host: localhost with the public address as Origin."""
+    headers = {
+        "Host": "localhost:8000",
+        "Origin": "https://example-8000.app.github.dev",
+        "Sec-Fetch-Site": "same-origin",
+    }
+    r = world.client.post(
+        "/sign-in", data={"identity_id": "boss"}, headers=headers, follow_redirects=False
+    )
+    assert (r.status_code, r.headers["location"]) == (303, "/")
+    for site in ("cross-site", "same-site"):
+        r = world.client.post(
+            "/sign-in", data={"identity_id": "boss"}, headers=headers | {"Sec-Fetch-Site": site}
+        )
+        assert r.status_code == 403
+
+
 def test_service_token_is_separate_from_people(world):
     world.call("admin", "GET", "/changes", expect=401)
     world.call("service", "GET", "/roles", expect=401)

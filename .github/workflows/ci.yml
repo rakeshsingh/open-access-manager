@@ -43,3 +43,40 @@ jobs:
           exit 1
       - if: failure()
         run: docker compose logs
+
+  codespace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLI: npx --yes @devcontainers/cli@0.93.0
+    steps:
+      - uses: actions/checkout@v4
+      - run: timeout 300 $CLI up --workspace-folder .
+      - name: Check the app answers and the worker has run
+        run: |
+          $CLI exec --workspace-folder . sh -c '
+            . ~/.oam/env
+            for i in $(seq 30); do
+              curl -fsS -H "Authorization: Bearer $OAM_SERVICE_TOKEN" \
+                http://localhost:8000/api/v1/export/grants | grep -q emp-00001 && exit 0
+              sleep 1
+            done
+            cat ~/.oam/*.log
+            exit 1'
+      - name: Check a stopped app comes back, and a second start does nothing
+        run: |
+          $CLI exec --workspace-folder . sh -c '
+            pkill -f "bin/oa[m] (serve|worker)"; sleep 2
+            .devcontainer/start.sh && .devcontainer/start.sh | grep "already running" &&
+            test "$(pgrep -fc "bin/oa[m] serve")" = 1 && test "$(pgrep -fc "bin/oa[m] worker")" = 1'
+      - name: Check the app can be reached from outside the container
+        run: |
+          db=$(docker ps --quiet --filter label=com.docker.compose.service=db)
+          ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$db")
+          curl -fsS "http://$ip:8000/healthz"
+      - name: Run the tests there too
+        run: $CLI exec --workspace-folder . sh -c '. ~/.oam/env && pytest -q'
+      - if: failure()
+        run: |
+          docker ps --all
+          for c in $(docker ps --all --quiet); do echo "== $c"; docker logs --tail 40 "$c"; done
