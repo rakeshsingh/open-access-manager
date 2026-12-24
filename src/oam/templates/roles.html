@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}Roles · Access Manager{% endblock %}
+{% block main %}
+<div class="head">
+  <h1>{{ 'My roles' if mine else 'Roles' }}</h1>
+  {% if admin %}<a class="button" href="/roles/new">New role</a>{% endif %}
+</div>
+<form method="get" class="row">
+  {% if mine %}<input type="hidden" name="mine" value="true">{% endif %}
+  <input type="search" name="q" value="{{ q }}" aria-label="Find a role" placeholder="Find a role">
+  <button class="quiet">Search</button>
+</form>
+{% if roles %}
+<div class="scroll"><table>
+  <thead><tr><th>Role</th><th class="num">Members</th><th>Membership</th><th>Risk</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for r in roles %}
+  <tr>
+    <td><a href="/roles/{{ r.id }}"><strong>{{ r.name }}</strong></a><br><code>{{ r.id }}</code></td>
+    <td class="num">{{ '{:,}'.format(r.members) }}</td>
+    <td>{{ 'Rule' if r.has_rule else 'Named only' }}{% if r.has_draft %}, rule waiting for approval{% endif %}</td>
+    <td>{{ m.risk(r.risk_tier) }}</td>
+    <td>{{ m.state(r) }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% elif q %}<p class="empty">No role matches “{{ q }}”.</p>
+{% elif mine %}<p class="empty">You don't own or maintain any roles.</p>
+{% else %}<p class="empty">No roles yet.</p>{% endif %}
+{% endblock %}

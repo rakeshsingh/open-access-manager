@@ -1,0 +1,24 @@
+{% macro state(role) %}
+{%- if role.archived %}<span class="tag">Archived</span>
+{%- elif role.state == 'updating' %}<span class="tag info">Updating</span>
+{%- elif role.state == 'held' %}<span class="tag warn">Held for review</span>
+{%- elif role.state == 'failed' %}<span class="tag bad">Update failed</span>
+{%- else %}<span class="tag good">Up to date</span>{% endif %}
+{%- endmacro %}
+
+{% macro risk(tier) %}<span class="tag{% if tier == 'high' %} bad{% endif %}">{{ tier|capitalize }} risk</span>{% endmacro %}
+
+{% macro holder(a) %}
+{%- if a.holder_role_id %}<a href="/roles/{{ a.holder_role_id }}">{{ a.holder_name }}</a> <span class="tag">Role</span>
+{%- else %}<a href="/identities/{{ a.holder_identity_id }}">{{ a.holder_name }}</a>
+{%- if a.holder_kind != 'person' %} <span class="tag">{{ a.holder_kind|capitalize }}</span>{% endif %}
+{%- if a.inactive %} <span class="tag warn">Inactive</span>{% endif %}{% endif %}
+{%- endmacro %}
+
+{% macro picker(id, label, kinds) %}
+<label for="{{ id }}">{{ label }}</label>
+<div class="picker" data-kinds="{{ kinds }}">
+  <input id="{{ id }}" type="search" autocomplete="off" placeholder="Type a name or ID" role="combobox" aria-expanded="false" aria-controls="{{ id }}-list" required>
+  <ul id="{{ id }}-list" role="listbox" hidden></ul>
+</div>
+{% endmacro %}

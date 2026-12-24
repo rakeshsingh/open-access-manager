@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}New role · Access Manager{% endblock %}
+{% block main %}
+<div class="narrow">
+  <h1>New role</h1>
+  {% if admin %}
+  <form class="stack" data-api="POST /api/v1/roles" data-go="/roles/{id}">
+    <label for="name">Name</label>
+    <input id="name" name="name" required maxlength="200">
+    <label for="id">Role ID</label>
+    <input id="id" name="id" required pattern="[a-z0-9][a-z0-9\-]{1,62}" aria-describedby="id-help">
+    <p class="help" id="id-help">Lowercase letters, digits and hyphens. Other systems use this, so it can't be changed later.</p>
+    <label for="description">What this role gives access to</label>
+    <textarea id="description" name="description" rows="3" maxlength="2000"></textarea>
+    <label for="risk">Risk</label>
+    <select id="risk" name="risk_tier">
+      <option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option>
+    </select>
+    <p class="help">High-risk roles need a second person to approve rules, and an end date for named members.</p>
+    {{ m.picker('owner', 'Owner', 'person') }}
+    <p class="error" role="alert"></p>
+    <div><button>Create role</button></div>
+  </form>
+  {% else %}<p>Only a platform admin can create roles.</p>{% endif %}
+</div>
+{% endblock %}

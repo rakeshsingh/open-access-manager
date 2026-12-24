@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Needs attention · Access Manager{% endblock %}
+{% macro group(title, rows, note) %}{% if rows %}
+<section><h2>{{ title }}</h2><p class="help">{{ note }}</p><ul class="entries">{{ caller() }}</ul></section>
+{% endif %}{% endmacro %}
+{% block main %}
+<h1>Needs attention</h1>
+{% if not attention_count %}<p class="empty">Nothing right now.</p>{% endif %}
+{% call group('Removals held for review', attention.held, 'A rule or HR change would remove an unusual number of members.') %}
+  {% for r in attention.held %}<li><div><a href="/roles/{{ r.id }}">{{ r.name }}</a> would lose {{ r.hold_removals }} of {{ r.hold_total }} members</div></li>{% endfor %}{% endcall %}
+{% call group('Rules waiting for approval', attention.drafts, 'Another owner or an admin must approve these.') %}
+  {% for r in attention.drafts %}<li><div><a href="/roles/{{ r.id }}">{{ r.name }}</a>, proposed by {{ r.author }}</div></li>{% endfor %}{% endcall %}
+{% call group('Agents and system accounts without a sponsor', attention.unsponsored, 'Their sponsor has left. They keep their access until someone changes it, so assign a new sponsor in the source system.') %}
+  {% for r in attention.unsponsored %}<li><div><a href="/identities/{{ r.id }}">{{ r.name }}</a> <span class="tag">{{ r.kind|capitalize }}</span> was sponsored by {{ r.sponsor_name }}</div></li>{% endfor %}{% endcall %}
+{% call group('Roles without an owner', attention.ownerless, 'A platform admin can add an owner.') %}
+  {% for r in attention.ownerless %}<li><div><a href="/roles/{{ r.id }}">{{ r.name }}</a></div></li>{% endfor %}{% endcall %}
+{% call group('Failed updates', attention.failed, 'These stopped after repeated errors. Any change to the role tries again.') %}
+  {% for r in attention.failed %}<li><div><a href="/roles/{{ r.id }}">{{ r.name }}</a> <span class="help">{{ r.last_error }}</span></div></li>{% endfor %}{% endcall %}
+{% endblock %}
