@@ -46,10 +46,22 @@ jobs:
 
   codespace:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLI: npx --yes @devcontainers/cli@0.80.0
     steps:
       - uses: actions/checkout@v4
-      - run: npx --yes @devcontainers/cli@0.80.0 up --workspace-folder .
-      - name: Check the app answers inside the development container
+      - run: $CLI up --workspace-folder .
+      - name: Check the app answers and the worker has run
         run: |
-          npx --yes @devcontainers/cli@0.80.0 exec --workspace-folder . \
-            curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/healthz
+          $CLI exec --workspace-folder . sh -c '
+            . ~/.oam/env
+            for i in $(seq 30); do
+              curl -fsS -H "Authorization: Bearer $OAM_SERVICE_TOKEN" \
+                http://localhost:8000/api/v1/export/grants | grep -q emp-00001 && exit 0
+              sleep 1
+            done
+            cat ~/.oam/*.log
+            exit 1'
+      - name: Run the tests there too
+        run: $CLI exec --workspace-folder . sh -c '. ~/.oam/env && pytest -q'

@@ -1,11 +1,11 @@
 {
   "name": "Open Access Manager",
-  "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
-  "features": {
-    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
-  },
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "hostRequirements": { "cpus": 2 },
-  "postStartCommand": "./setup.sh && docker compose up --build --detach",
+  "postCreateCommand": ".devcontainer/install.sh",
+  "postStartCommand": ".devcontainer/start.sh",
   "forwardPorts": [8000],
   "portsAttributes": {
     "8000": { "label": "Access Manager", "onAutoForward": "openBrowserOnce" }

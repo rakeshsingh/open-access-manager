@@ -17,8 +17,10 @@ It needs only PostgreSQL. It doesn't sign users in to your apps or write to iden
 ### In GitHub Codespaces
 
 1. On the branch you want to try, choose **Code → Codespaces → Create codespace**.
-2. Wait for the first start, which builds the app. It opens by itself; if it doesn't, use the **Ports** tab to open port 8000.
+2. Wait a few minutes for the first start. The app opens by itself; if it doesn't, use the **Ports** tab to open port 8000.
 3. Choose the person marked **Admin**.
+
+If something goes wrong, the logs are in `~/.oam`. You can also run `pytest` in the terminal.
 
 Leave port 8000 set to **Private**, because sign-in has no passwords. Delete the codespace when you're done at <https://github.com/codespaces>.
 
