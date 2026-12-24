@@ -51,10 +51,16 @@ def check_same_origin(request: Request) -> None:
     """Refuse cross-site requests that try to use someone's session."""
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
-        raise AppError(403, "Cross-site request refused")
-    if request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none"):
+    # Browsers set Sec-Fetch-Site themselves and pages cannot change it. Prefer it:
+    # forwarding services such as Codespaces rewrite Host, so comparing Origin
+    # with Host would refuse genuine requests there.
+    site = request.headers.get("sec-fetch-site")
+    if site is not None:
+        allowed = site in ("same-origin", "none")
+    else:
+        origin = request.headers.get("origin")
+        allowed = origin is None or urlsplit(origin).netloc == request.headers.get("host")
+    if not allowed:
         raise AppError(403, "Cross-site request refused")
 
 

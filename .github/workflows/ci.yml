@@ -43,3 +43,13 @@ jobs:
           exit 1
       - if: failure()
         run: docker compose logs
+
+  codespace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes @devcontainers/cli@0.80.0 up --workspace-folder .
+      - name: Check the app answers inside the development container
+        run: |
+          npx --yes @devcontainers/cli@0.80.0 exec --workspace-folder . \
+            curl -fsS --retry 30 --retry-delay 2 --retry-all-errors http://localhost:8000/healthz

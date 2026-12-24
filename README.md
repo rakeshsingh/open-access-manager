@@ -14,7 +14,17 @@ It needs only PostgreSQL. It doesn't sign users in to your apps or write to iden
 
 ## Try it
 
-You need Docker. This also works in GitHub Codespaces, if you keep port 8000 private.
+### In GitHub Codespaces
+
+1. On the branch you want to try, choose **Code → Codespaces → Create codespace**.
+2. Wait for the first start, which builds the app. It opens by itself; if it doesn't, use the **Ports** tab to open port 8000.
+3. Choose the person marked **Admin**.
+
+Leave port 8000 set to **Private**, because sign-in has no passwords. Delete the codespace when you're done at <https://github.com/codespaces>.
+
+### On your own machine
+
+You need Docker.
 
 ```sh
 ./setup.sh            # creates .env with random secrets
