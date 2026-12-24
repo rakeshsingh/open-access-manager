@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "open-access-manager"
+version = "0.1.0"
+description = "Role management with dynamic, nested and time-bound membership for people, system accounts and AI agents"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "jinja2>=3.1",
+  "psycopg[binary,pool]>=3.2",
+  "python-multipart>=0.0.18",
+  "uvicorn>=0.30",
+]
+
+[project.optional-dependencies]
+dev = ["httpx>=0.27", "pytest>=8", "ruff>=0.6"]
+
+[project.scripts]
+oam = "oam.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/oam"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S608"]
+ignore = ["B008"]

@@ -1,0 +1,47 @@
+# Development setup. Sign-in has no passwords, so ports are opened on this
+# machine only.
+x-app: &app
+  build: .
+  environment: &env
+    OAM_DATABASE_URL: postgresql://oam:${POSTGRES_PASSWORD:?Run ./setup.sh first}@db/oam
+    OAM_AUTH_MODE: dev
+    OAM_SECRET_KEY: ${OAM_SECRET_KEY:?Run ./setup.sh first}
+    OAM_SERVICE_TOKEN: ${OAM_SERVICE_TOKEN:?Run ./setup.sh first}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: oam
+      POSTGRES_DB: oam
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run ./setup.sh first}
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U oam -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+
+  setup:
+    <<: *app
+    entrypoint: ["sh", "-c"]
+    command:
+      - oam migrate && oam import examples/company.json && oam bootstrap --admin emp-00001
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+    depends_on:
+      setup: { condition: service_completed_successfully }
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    restart: unless-stopped
+    depends_on:
+      setup: { condition: service_completed_successfully }
+
+volumes:
+  db:

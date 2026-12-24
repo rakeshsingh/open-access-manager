@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Access Manager{% endblock %}
+{% block main %}
+<div class="narrow">
+  <h1>Sign in to Access Manager</h1>
+  <p class="banner">Development sign-in: pick anyone, no password. Don't expose this to a network you don't trust.</p>
+  <form method="get" class="row">
+    <input type="search" name="q" value="{{ q }}" aria-label="Find a person" placeholder="Find a person">
+    <button class="quiet">Search</button>
+  </form>
+  <form method="post">
+    <ul class="people">
+      {% for p in people %}
+      <li><button name="identity_id" value="{{ p.id }}"><strong>{{ p.name }}</strong>
+        <span>{{ p.department or 'No department' }}</span>{% if p.admin %} <span class="tag info">Admin</span>{% endif %}</button></li>
+      {% else %}
+      <li class="empty">{% if q %}Nobody matches “{{ q }}”.{% else %}No people yet. Import some with <code>oam import FILE</code>.{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,198 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}{{ role.name }} · Access Manager{% endblock %}
+{% macro entries(relation, empty, endable, label='End') %}
+{% if by[relation] %}
+<ul class="entries">
+  {% for a in by[relation] %}
+  <li>
+    <div>{{ m.holder(a) }}
+      <p class="help">{% if a.scheduled %}Starts {{ a.valid_from|stamp }}. {% endif %}{% if a.valid_until %}Last day {{ a.valid_until|day }}. {% elif relation == 'member' %}No end date. {% endif %}{{ a.reason }}</p>
+    </div>
+    {% if endable and (can.manage or not a.holder_role_id) %}
+    <form data-api="POST /api/v1/assignments/{{ a.id }}/end" data-confirm="End this entry for {{ a.holder_name }}?"><button class="quiet" aria-label="{{ label }} {{ a.holder_name }}">{{ label }}</button><p class="error" role="alert"></p></form>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% else %}<p class="empty">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% block main %}
+<div class="head" data-state="{{ role.state }}" data-role="{{ role.id }}">
+  <div>
+    <h1>{{ role.name }}</h1>
+    <p><code>{{ role.id }}</code> {{ m.risk(role.risk_tier) }} {{ m.state(role) }}
+      <span class="help">{% if role.computed_at %}Last calculated {{ role.computed_at|stamp }}{% else %}Not calculated yet{% endif %}</span></p>
+    {% if role.description %}<p>{{ role.description }}</p>{% endif %}
+  </div>
+</div>
+
+{% if role.state == 'held' %}
+<section class="notice">
+  <h2>This change would remove {{ role.hold_removals }} of {{ role.hold_total }} members</h2>
+  <p>It's paused in case a rule or the HR data is wrong. Those members still have access. Terminations, end dates and exclusions still apply.</p>
+  {% if can.manage %}
+  <form data-api="POST /api/v1/roles/{{ role.id }}/release-hold" data-confirm="Remove {{ role.hold_removals }} members from {{ role.name }}?">
+    <input type="hidden" name="hold_hash" value="{{ role.hold_hash }}">
+    <button class="danger">Remove {{ role.hold_removals }} members</button><p class="error" role="alert"></p>
+  </form>
+  <p class="help">To keep them, fix the rule or the source data instead.</p>
+  {% endif %}
+</section>
+{% endif %}
+
+<div class="columns">
+<div>
+  <section>
+    <h2>Members <span class="count plain">{{ '{:,}'.format(role.members) }}</span></h2>
+    <form method="get" class="row">
+      <input type="search" name="q" value="{{ q }}" aria-label="Find a member" placeholder="Find a member">
+      <button class="quiet">Search</button>
+    </form>
+    {% if members %}
+    <div class="scroll"><table>
+      <thead><tr><th>Who</th><th>Why</th><th>Last day</th></tr></thead>
+      <tbody>
+      {% for x in members %}
+      <tr>
+        <td><a href="/identities/{{ x.id }}">{{ x.name }}</a>{% if x.kind != 'person' %} <span class="tag">{{ x.kind|capitalize }}</span>{% endif %}
+          <br><span class="help">{{ [x.job_family, x.job_level and 'level %s'|format(x.job_level), x.department]|select|join(', ') or x.id }}</span></td>
+        <td>{% for r in x.reasons %}<div>
+          {%- if r.type == 'rule' %}{{ 'Matches the rule' if rules.active and r.source == rules.active.version|string else 'Matched an earlier rule' }}
+          {%- elif r.type == 'nested' %}In <a href="/roles/{{ r.role_id }}">{{ r.role_name }}</a>
+          {%- else %}Added by name{% if r.reason %}: {{ r.reason }}{% endif %}{% endif %}</div>{% endfor %}</td>
+        <td>{{ x.valid_until|day or 'No end date' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if members|length == 50 %}<p><a href="?q={{ q|urlencode }}&amp;after={{ members[-1].id|urlencode }}">Next 50</a></p>{% endif %}
+    {% else %}<p class="empty">{{ 'No member matches that search.' if q else 'Nobody has this role.' }}</p>{% endif %}
+  </section>
+
+  <section>
+    <h2>History</h2>
+    <ul class="log">
+      {% for e in audit %}
+      <li>{{ e.at|stamp }} <strong>{{ e.action|replace('.', ' ')|replace('_', ' ')|capitalize }}</strong> by {{ e.actor_name }}
+        <span class="help">{% for k in ('holder', 'added', 'removed', 'removals', 'version', 'reason') if e.detail[k] is defined and e.detail[k] not in (none, '') %}{{ k }}: {{ e.detail[k] }}{% if not loop.last %}, {% endif %}{% endfor %}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<aside>
+  <section>
+    <h2>Rule</h2>
+    {% if rules.active %}<p class="rule">{{ describe(rules.active.definition, names) }}</p>
+    {% else %}<p class="empty">No rule. Members are added by name.</p>{% endif %}
+    {% if rules.draft %}
+    <div class="notice">
+      <h3>Waiting for approval</h3>
+      <p class="rule">{{ describe(rules.draft.definition, names) }}</p>
+      <p class="help">Proposed by {{ rules.draft.author or rules.draft.created_by }}</p>
+      {% if can.manage %}
+      <form data-api="POST /api/v1/roles/{{ role.id }}/rule/{{ rules.draft.version }}/decision">
+        <div class="row">
+        <button type="button" class="quiet" data-preview="{{ rules.draft.definition|tojson|forceescape }}">Preview</button>
+        {% if rules.draft.created_by != me.id %}<button name="approve" value="true">Approve</button>{% endif %}
+        <button name="approve" value="false" class="quiet">{{ 'Withdraw' if rules.draft.created_by == me.id else 'Reject' }}</button></div>
+        <output></output><p class="error" role="alert"></p>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+    {% if can.manage and not role.archived %}
+    <details>
+      <summary>{{ 'Change rule' if rules.active else 'Add a rule' }}</summary>
+      <form class="stack" id="rule-form" data-role="{{ role.id }}" data-rule="{{ (rules.active.definition if rules.active else none)|tojson|forceescape }}">
+        <div id="simple">
+          <label for="match">People who match</label>
+          <select id="match"><option value="any">any of these</option><option value="all">all of these</option></select>
+          <div id="conditions"></div>
+          <button type="button" class="quiet" id="add-condition">Add condition</button>
+        </div>
+        <details id="advanced"><summary>Edit as JSON</summary>
+          <label for="rule-json" class="help">Use this to combine “any” and “all”.</label>
+          <textarea id="rule-json" rows="10" spellcheck="false"></textarea>
+        </details>
+        <output></output>
+        <p class="error" role="alert"></p>
+        <div class="row">
+          <button type="button" class="quiet" id="preview-rule">Preview</button>
+          <button>{{ 'Submit for approval' if role.risk_tier == 'high' else 'Save rule' }}</button>
+          {% if rules.active %}<button type="button" class="quiet" id="remove-rule">Remove rule</button>{% endif %}
+        </div>
+      </form>
+      <template id="condition"><div class="condition">
+        <select class="attr" aria-label="Attribute">
+          <option value="reports_to">Reports to</option>
+          {% for a in ATTRIBUTES %}<option value="{{ a }}"{% if ATTRIBUTES[a].__name__ == 'int' %} data-number{% endif %}>{{ LABELS[a] }}</option>{% endfor %}
+        </select>
+        <select class="op" aria-label="Comparison"></select>
+        <span class="value"></span>
+        <button type="button" class="quiet remove" aria-label="Remove condition">✕</button>
+      </div></template>
+    </details>
+    {% endif %}
+  </section>
+
+  <section>
+    <h2>Named members</h2>
+    {{ entries('member', 'Nobody has been added by name.', can.edit_members) }}
+    {% if can.edit_members and not role.archived %}
+    <details><summary>Add a member</summary>
+      <form class="stack" data-api="POST /api/v1/roles/{{ role.id }}/assignments">
+        <input type="hidden" name="relation" value="member">
+        {{ m.picker('member', 'Person, system account' ~ (', agent or role' if can.manage else ' or agent'), 'any' if can.manage else 'person system agent') }}
+        <div class="pair">
+          <div><label for="from">Starts (optional)</label><input id="from" type="date" name="valid_from"></div>
+          <div><label for="until">Last day{{ '' if role.risk_tier == 'high' else ' (optional)' }}</label><input id="until" type="date" name="valid_until"{% if role.risk_tier == 'high' %} required{% endif %}></div>
+        </div>
+        <label for="reason">Reason</label><input id="reason" name="reason" maxlength="2000">
+        <p class="error" role="alert"></p>
+        <div><button>Add member</button></div>
+      </form>
+    </details>{% endif %}
+  </section>
+
+  <section>
+    <h2>Owners and maintainers</h2>
+    <h3>Owners</h3>{{ entries('owner', 'This role has no owner.', can.manage, 'Remove') }}
+    <h3>Maintainers</h3>{{ entries('maintainer', 'None. Maintainers can add and remove named members.', can.manage, 'Remove') }}
+    {% if can.manage and not role.archived %}
+    <details><summary>Add an owner or maintainer</summary>
+      <form class="stack" data-api="POST /api/v1/roles/{{ role.id }}/assignments">
+        <label for="relation">Add as</label>
+        <select id="relation" name="relation"><option value="maintainer">Maintainer</option><option value="owner">Owner</option></select>
+        {{ m.picker('steward', 'Person or role', 'person role') }}
+        <p class="error" role="alert"></p>
+        <div><button>Add</button></div>
+      </form>
+    </details>{% endif %}
+  </section>
+
+  <section>
+    <h2>Excluded</h2>
+    <p class="help">Never members of this role, even if a rule matches them.</p>
+    {{ entries('excluded', 'Nobody is excluded.', can.manage, 'Lift') }}
+    {% if can.edit_members and not role.archived %}
+    <details><summary>Exclude someone</summary>
+      <form class="stack" data-api="POST /api/v1/roles/{{ role.id }}/assignments">
+        <input type="hidden" name="relation" value="excluded">
+        {{ m.picker('exclude', 'Who', 'any' if can.manage else 'person system agent') }}
+        <label for="why">Reason</label><input id="why" name="reason" maxlength="2000">
+        <p class="error" role="alert"></p>
+        <div><button>Exclude</button></div>
+      </form>
+    </details>{% endif %}
+  </section>
+
+  {% if can.manage and not role.archived and role.id != 'oam-admins' %}
+  <section>
+    <form data-api="POST /api/v1/roles/{{ role.id }}/archive" data-confirm="Archive {{ role.name }}? All {{ role.members }} members lose it.">
+      <button class="danger">Archive role</button><p class="error" role="alert"></p></form>
+  </section>{% endif %}
+</aside>
+</div>
+{% endblock %}
