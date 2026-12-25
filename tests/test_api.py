@@ -209,9 +209,9 @@ def test_change_feed_resumes_without_gaps_or_repeats(world):
         cursor, more = page["cursor"], page["more"]
     assert [(e["type"], e["subject"], e["data"]) for e in seen] == [
         ("role.changed", "r1", {}),
-        ("role.members_changed", "r1", {"added": ["dev"], "removed": []}),
+        ("role.members_changed", "r1", {"added": ["dev"], "removed": [], "end_changed": []}),
         ("identity.deactivated", "dev", {}),
-        ("role.members_changed", "r1", {"added": [], "removed": ["dev"]}),
+        ("role.members_changed", "r1", {"added": [], "removed": ["dev"], "end_changed": []}),
     ]
 
 
@@ -260,7 +260,11 @@ def test_every_page_renders_and_escapes(world):
     world.client.cookies.clear()
     world.client.cookies.set(auth.COOKIE, auth.make_session(SECRET, "admin"))
     for path in (
-        "/", "/?mine=true", "/?q=zzz", "/roles/new", "/roles/prod", "/roles/oam-admins",
+        "/", "/roles",
+        "/roles?mine=true", "/roles?q=zzz", "/people?kind=agent",
+        "/roles/prod?tab=rule", "/roles/prod?tab=owners", "/roles/prod?tab=exclusions",
+        "/roles/prod?tab=history", "/roles/prod?tab=settings", "/roles/prod?show=limited",
+        "/roles/new", "/roles/prod", "/roles/oam-admins",
         "/roles/prod?q=bot", "/identities/ana", "/identities/bot", "/attention", "/sign-in",
         "/sign-in?q=%3Cscript%3E", "/healthz",
     ):  # fmt: skip

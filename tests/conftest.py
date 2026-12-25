@@ -23,7 +23,7 @@ def pool():
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
     with pool.connection() as conn:
-        assert migrate(conn) == ["001_initial.sql"]
+        assert migrate(conn) == ["001_initial.sql", "002_role_review.sql"]
         assert migrate(conn) == []
     yield pool
     pool.close()

@@ -1,12 +1,15 @@
 """Read-only queries behind the API and the web screens."""
 
-from psycopg import Connection
+from datetime import datetime
+
+from psycopg import Connection, sql
 
 _OPEN_END = "nullif({}, 'infinity')"  # Python cannot represent an infinite timestamp
 
 ROLE_LIST = """
 SELECT r.id, r.name, r.description, r.risk_tier, r.archived, r.computed_at, r.hold_hash,
-  r.hold_removals, r.hold_total,
+  r.hold_removals, r.hold_total, r.reviewed_at,
+  coalesce((SELECT name FROM identity i WHERE i.id = r.reviewed_by), r.reviewed_by) AS reviewed_by,
   (SELECT count(*) FROM current_member m WHERE m.role_id = r.id) AS members,
   EXISTS (SELECT 1 FROM role_rule u WHERE u.role_id = r.id AND u.status = 'active') AS has_rule,
   EXISTS (SELECT 1 FROM role_rule u WHERE u.role_id = r.id AND u.status = 'draft') AS has_draft,
@@ -37,31 +40,138 @@ def list_roles(conn: Connection, search: str = "", actor: str | None = None) -> 
     ).fetchall()
 
 
+def your_roles(conn: Connection, actor: str, search: str = "") -> list[dict]:
+    """Roles someone owns, maintains or created, and which of those apply.
+
+    Creating a role gives no rights over it, so check `owner` or `maintainer` for that.
+    """
+    holds = (
+        "EXISTS (SELECT 1 FROM role_assignment a WHERE a.role_id = r.id AND a.relation = '{}' "
+        "AND a.valid_from <= now() AND a.valid_until > now() "
+        "AND (a.holder_identity_id = %(actor)s OR a.holder_role_id IN "
+        "(SELECT role_id FROM current_member WHERE identity_id = %(actor)s)))"
+    )
+    return conn.execute(
+        "SELECT l.*, p.owner, p.maintainer, p.creator "  # noqa: S608
+        f"FROM (SELECT r.id, {holds.format('owner')} AS owner, "
+        f"  {holds.format('maintainer')} AS maintainer, r.created_by = %(actor)s AS creator "
+        "  FROM role r WHERE NOT r.archived "
+        "  AND (%(q)s = '' OR strpos(lower(r.name || ' ' || r.id), lower(%(q)s)) > 0)) p "
+        f"JOIN ({ROLE_LIST}) l ON l.id = p.id WHERE p.owner OR p.maintainer OR p.creator "
+        "ORDER BY l.name, l.id LIMIT 500",
+        {"q": search.strip(), "actor": actor},
+    ).fetchall()
+
+
 def get_role(conn: Connection, role_id: str) -> dict | None:
     return conn.execute(ROLE_LIST + "WHERE r.id = %s", (role_id,)).fetchone()
 
 
-def list_members(
-    conn: Connection, role_id: str, search: str = "", after: str = "", limit: int = 100
-) -> list[dict]:
-    """Current members with every reason they belong, ordered by ID."""
+def members_hash(conn: Connection, role_id: str) -> str:
+    """Identifies exactly who is in a role now, so a review covers what was on screen."""
     return conn.execute(
+        "SELECT md5(coalesce(string_agg(identity_id, ' ' ORDER BY identity_id), '')) AS h "
+        "FROM current_member WHERE role_id = %s",
+        (role_id,),
+    ).fetchone()["h"]
+
+
+MEMBER_FILTERS = {
+    "all": "true",
+    "limited": "m.valid_until < 'infinity'",
+    "named": "EXISTS (SELECT 1 FROM effective_member f WHERE f.role_id = m.role_id "
+    "AND f.identity_id = m.identity_id AND f.valid_until > now() AND f.source_type = 'static')",
+    "rule": "EXISTS (SELECT 1 FROM effective_member f WHERE f.role_id = m.role_id "
+    "AND f.identity_id = m.identity_id AND f.valid_until > now() AND f.source_type = 'rule')",
+    "nested": "EXISTS (SELECT 1 FROM effective_member f WHERE f.role_id = m.role_id "
+    "AND f.identity_id = m.identity_id AND f.valid_until > now() AND f.source_type = 'nested')",
+}
+
+
+def list_members(
+    conn: Connection, role_id: str, search: str = "", after: str = "", limit: int = 100,
+    show: str = "all",
+) -> list[dict]:  # fmt: skip
+    """Current members with every reason they belong, ordered by ID."""
+    rows = conn.execute(
         f"SELECT i.id, i.name, i.kind, i.department, i.job_family, i.job_level, "  # noqa: S608
         f"{_OPEN_END.format('m.valid_until')} AS valid_until, "
         f"(SELECT jsonb_agg(jsonb_build_object('type', e.source_type, 'source', e.source_id, "
         f"   'role_id', a.holder_role_id, 'role_name', n.name, 'reason', a.reason, "
-        f"   'granted_by', a.granted_by) ORDER BY e.source_type, e.source_id) "
+        f"   'granted_by', coalesce(g.name, a.granted_by), 'valid_from', a.valid_from, "
+        f"   'valid_until', {_OPEN_END.format('e.valid_until')}) "
+        f"   ORDER BY e.source_type, e.source_id) "
         f" FROM effective_member e "
         f" LEFT JOIN role_assignment a ON e.source_type <> 'rule' AND a.id::text = e.source_id "
         f" LEFT JOIN role n ON n.id = a.holder_role_id "
+        f" LEFT JOIN identity g ON g.id = a.granted_by "
         f" WHERE e.role_id = m.role_id AND e.identity_id = m.identity_id "
         f" AND e.valid_until > now()) AS reasons "
         f"FROM current_member m JOIN identity i ON i.id = m.identity_id "
-        f"WHERE m.role_id = %(role)s AND i.id > %(after)s "
+        f"WHERE m.role_id = %(role)s AND i.id > %(after)s AND {MEMBER_FILTERS[show]} "
         f"AND (%(q)s = '' OR strpos(lower(i.name || ' ' || i.id), lower(%(q)s)) > 0) "
         f"ORDER BY i.id LIMIT %(limit)s",
         {"role": role_id, "after": after, "q": search.strip(), "limit": limit},
     ).fetchall()
+    for row in rows:
+        for reason in row["reasons"]:
+            for key in ("valid_from", "valid_until"):  # JSON carries dates as text
+                if reason[key]:
+                    reason[key] = datetime.fromisoformat(reason[key])
+    return rows
+
+
+def member_counts(conn: Connection, role_id: str) -> dict[str, int]:
+    """How many members each filter would show."""
+    columns = ", ".join(f"count(*) FILTER (WHERE {c}) AS {n}" for n, c in MEMBER_FILTERS.items())
+    return conn.execute(
+        f"SELECT {columns} FROM current_member m WHERE m.role_id = %s",  # noqa: S608
+        (role_id,),
+    ).fetchone()
+
+
+def ending_soon(conn: Connection, actor: str | None, days: int = 14) -> list[dict]:
+    """Named memberships about to end. With `actor`, only in roles they manage."""
+    return conn.execute(
+        "SELECT a.id::text AS id, a.role_id, r.name AS role_name, r.risk_tier, "
+        "a.holder_identity_id, a.holder_role_id, coalesce(i.name, h.name) AS holder_name, "
+        "coalesce(i.kind, 'role') AS holder_kind, a.valid_from, a.valid_until "
+        "FROM role_assignment a JOIN role r ON r.id = a.role_id AND NOT r.archived "
+        "LEFT JOIN identity i ON i.id = a.holder_identity_id "
+        "LEFT JOIN role h ON h.id = a.holder_role_id "
+        "WHERE a.relation = 'member' AND a.valid_from <= now() AND a.valid_until > now() "
+        "AND a.valid_until < now() + make_interval(days => %(days)s) "
+        "AND (%(actor)s::text IS NULL OR EXISTS (SELECT 1 FROM role_assignment o "
+        "  WHERE o.role_id = r.id AND o.relation IN ('owner', 'maintainer') "
+        "  AND o.valid_from <= now() AND o.valid_until > now() "
+        "  AND (o.holder_identity_id = %(actor)s OR o.holder_role_id IN "
+        "    (SELECT role_id FROM current_member WHERE identity_id = %(actor)s)))) "
+        "ORDER BY a.valid_until LIMIT 50",
+        {"actor": actor, "days": days},
+    ).fetchall()
+
+
+def list_identities(conn: Connection, search: str, kind: str, after: str, limit: int) -> list[dict]:
+    return conn.execute(
+        "SELECT i.id, i.name, i.kind, i.status, i.department, i.job_family, i.job_level, "
+        "s.name AS sponsor_name, s.status AS sponsor_status, "
+        "(SELECT count(*) FROM current_member m WHERE m.identity_id = i.id) AS roles "
+        "FROM identity i LEFT JOIN identity s ON s.id = i.sponsor_id "
+        "WHERE (%(kind)s = 'all' OR i.kind = %(kind)s) AND i.id > %(after)s "
+        "AND (%(q)s = '' OR strpos(lower(concat_ws(' ', i.name, i.id, i.email)), lower(%(q)s)) > 0)"
+        " ORDER BY i.id LIMIT %(limit)s",
+        {"q": search.strip(), "kind": kind, "after": after, "limit": limit},
+    ).fetchall()
+
+
+def attribute_values(conn: Connection, attribute: str) -> list:
+    """Distinct values of one rule attribute. The caller checks the name."""
+    column = sql.Identifier(attribute)
+    query = sql.SQL(
+        "SELECT DISTINCT {c} AS v FROM identity "
+        "WHERE {c} IS NOT NULL AND kind = 'person' AND status = 'active' ORDER BY v LIMIT 500"
+    ).format(c=column)
+    return [r["v"] for r in conn.execute(query)]
 
 
 def list_assignments(conn: Connection, role_id: str) -> list[dict]:
@@ -101,6 +211,10 @@ def identity_roles(conn: Connection, identity_id: str) -> list[dict]:
     return conn.execute(
         f"SELECT r.id, r.name, r.risk_tier, "  # noqa: S608
         f"{_OPEN_END.format('m.valid_until')} AS valid_until, "
+        f"(SELECT min(a.valid_from) FROM effective_member e "
+        f" JOIN role_assignment a ON a.id::text = e.source_id AND e.source_type <> 'rule' "
+        f" WHERE e.role_id = r.id AND e.identity_id = m.identity_id "
+        f" AND e.valid_until = m.valid_until) AS valid_from, "
         f"(SELECT array_agg(DISTINCT e.source_type) FROM effective_member e "
         f" WHERE e.role_id = r.id AND e.identity_id = m.identity_id "
         f" AND e.valid_until > now()) AS sources "
@@ -170,10 +284,14 @@ def worker_status(conn: Connection) -> dict:
     ).fetchone()
 
 
-def recent_audit(conn: Connection, role_id: str, limit: int = 30) -> list[dict]:
+def recent_audit(conn: Connection, role_id: str, limit: int = 100) -> list[dict]:
     return conn.execute(
-        "SELECT e.at, e.actor, coalesce(i.name, e.actor) AS actor_name, e.action, e.detail "
+        "SELECT e.at, e.actor, coalesce(i.name, e.actor) AS actor_name, e.action, e.detail, "
+        "coalesce(h.name, r.name, e.detail->>'holder') AS holder_name "
         "FROM audit_event e LEFT JOIN identity i ON i.id = e.actor "
+        "LEFT JOIN identity h ON h.id = e.detail->>'holder' "
+        "  AND e.detail->>'holder_type' IS DISTINCT FROM 'role' "
+        "LEFT JOIN role r ON r.id = e.detail->>'holder' "
         "WHERE e.role_id = %s ORDER BY e.id DESC LIMIT %s",
         (role_id, limit),
     ).fetchall()

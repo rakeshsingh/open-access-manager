@@ -1,24 +1,86 @@
 {% macro state(role) %}
 {%- if role.archived %}<span class="tag">Archived</span>
-{%- elif role.state == 'updating' %}<span class="tag info">Updating</span>
-{%- elif role.state == 'held' %}<span class="tag warn">Held for review</span>
-{%- elif role.state == 'failed' %}<span class="tag bad">Update failed</span>
-{%- else %}<span class="tag good">Up to date</span>{% endif %}
+{%- elif role.state == 'updating' %}<span class="tag info">Updating members</span>
+{%- elif role.state == 'held' %}<span class="tag bad">Removal needs review</span>
+{%- elif role.state == 'failed' %}<span class="tag bad">Update failed</span>{% endif %}
 {%- endmacro %}
 
-{% macro risk(tier) %}<span class="tag{% if tier == 'high' %} bad{% endif %}">{{ tier|capitalize }} risk</span>{% endmacro %}
+{% macro risk(tier) %}{% if tier == 'high' %}<span class="tag high">High risk</span>{% endif %}{% endmacro %}
+
+{% macro part(r) %}{{ [r.owner and 'Owner', r.maintainer and 'Maintainer', r.creator and 'Created it']|select|join(', ') }}{% endmacro %}
+
+{% macro kind(k) %}{% if k != 'person' %} <span class="tag">{{ {'system': 'System account', 'agent': 'Agent', 'role': 'Role'}[k] }}</span>{% endif %}{% endmacro %}
 
 {% macro holder(a) %}
-{%- if a.holder_role_id %}<a href="/roles/{{ a.holder_role_id }}">{{ a.holder_name }}</a> <span class="tag">Role</span>
-{%- else %}<a href="/identities/{{ a.holder_identity_id }}">{{ a.holder_name }}</a>
-{%- if a.holder_kind != 'person' %} <span class="tag">{{ a.holder_kind|capitalize }}</span>{% endif %}
-{%- if a.inactive %} <span class="tag warn">Inactive</span>{% endif %}{% endif %}
+{%- if a.holder_role_id %}<a href="/roles/{{ a.holder_role_id }}">{{ a.holder_name }}</a>
+{%- else %}<a href="/identities/{{ a.holder_identity_id }}">{{ a.holder_name }}</a>{% endif %}{{ kind(a.holder_kind) }}
+{%- if a.inactive %} <span class="tag">Inactive</span>{% endif %}
 {%- endmacro %}
 
-{% macro picker(id, label, kinds) %}
+{# How much of a time-limited membership is left. #}
+{% macro ends(until, start=none) %}
+{%- if until %}<div class="time-left"><strong>{{ left(until) }}</strong>
+  <progress max="100" value="{{ share(start, until) }}" aria-label="Time left"></progress>
+  <span class="help">until {{ until|ends }}</span></div>
+{%- else %}<span class="help">No end date</span>{% endif %}
+{%- endmacro %}
+
+{% macro change_end(id, name, until, high) %}
+<button type="button" class="link" data-end="{{ id }}" data-name="{{ name }}" data-until="{{ until.isoformat() if until else '' }}"{% if high %} data-high{% endif %}>{{ 'Change end date' if until else 'Set end date' }}</button>
+{% endmacro %}
+
+{% macro remove(id, name, note, label='Remove') %}
+<form data-api="POST /api/v1/assignments/{{ id }}/end" data-confirm="{{ note }}" data-done="{{ 'Lifted the exclusion for' if label == 'Lift exclusion' else 'Removed' }} {{ name }}"><button class="link danger" aria-label="{{ label }} {{ name }}">{{ label }}</button><p class="error" role="alert"></p></form>
+{% endmacro %}
+
+{% macro picker(id, label, kinds, multi=false, grantable=false, hint='Type a name or ID') %}
 <label for="{{ id }}">{{ label }}</label>
-<div class="picker" data-kinds="{{ kinds }}">
-  <input id="{{ id }}" type="search" autocomplete="off" placeholder="Type a name or ID" role="combobox" aria-expanded="false" aria-controls="{{ id }}-list" required>
+<div class="picker" data-kinds="{{ kinds }}"{% if multi %} data-multi{% endif %}{% if grantable %} data-grantable{% endif %}>
+  <input id="{{ id }}" type="search" autocomplete="off" placeholder="{{ hint }}" role="combobox" aria-expanded="false" aria-controls="{{ id }}-list">
   <ul id="{{ id }}-list" role="listbox" hidden></ul>
 </div>
+{% endmacro %}
+
+{% macro length(id, high=false) %}
+<fieldset class="length"{% if high %} data-high{% endif %}>
+  <legend>How long?</legend>
+  <div class="choices">
+    {% for value, text in [('0', 'Today only'), ('7', '1 week'), ('30', '30 days'), ('90', '90 days'), ('date', 'Until a date'), ('none', 'No end date')] %}
+    <label{% if value == 'none' and high %} hidden{% endif %}><input type="radio" name="length" value="{{ value }}"{% if value == '30' %} checked{% endif %}><span>{{ text }}</span></label>
+    {% endfor %}
+  </div>
+  <input type="date" aria-label="Last day" hidden>
+  <p class="outcome" aria-live="polite"></p>
+</fieldset>
+{% endmacro %}
+
+{# One dialog for giving access, whether you start from a role, a person or neither. #}
+{% macro grant(role=none, who=none, kinds='person system agent') %}
+<dialog id="grant" aria-labelledby="grant-title">
+  <form class="stack" id="grant-form"{% if role %} data-role="{{ role.id }}"{% endif %}{% if who %} data-who="{{ who.id }}" data-name="{{ who.name }}"{% endif %}>
+    <h2 id="grant-title">{% if role %}Add members to {{ role.name }}{% elif who %}Give {{ who.name }} access{% else %}Give access{% endif %}</h2>
+    {% if not who %}{{ picker('grant-who', 'Who?', kinds, multi=true, hint='People, system accounts, agents' ~ (' or roles' if 'role' in kinds else '')) }}{% endif %}
+    {% if not role %}{{ picker('grant-role', 'Which role?', 'role', grantable=true, hint='Roles you manage') }}{% endif %}
+    {{ length('grant', role and role.risk_tier == 'high') }}
+    <p class="help" id="high-note"{% if not (role and role.risk_tier == 'high') %} hidden{% endif %}>This is a high-risk role, so access always needs an end date.</p>
+    <label class="check"><input type="checkbox" id="later"> Start on a later date</label>
+    <input type="date" id="start" aria-label="First day" hidden>
+    <label for="grant-reason">Reason <span class="help">(optional, shown to other owners)</span></label>
+    <input id="grant-reason" maxlength="2000">
+    <p class="error" role="alert"></p>
+    <div class="actions"><button id="grant-button">{{ 'Add members' if role else 'Give access' }}</button><button type="button" class="quiet" data-close>Cancel</button></div>
+  </form>
+</dialog>
+{% endmacro %}
+
+{% macro end_dialog() %}
+<dialog id="end-dialog" aria-labelledby="end-title">
+  <form class="stack" id="end-form">
+    <h2 id="end-title">Change end date</h2>
+    <p id="end-now"></p>
+    {{ length('end') }}
+    <p class="error" role="alert"></p>
+    <div class="actions"><button>Save end date</button><button type="button" class="quiet" data-close>Cancel</button></div>
+  </form>
+</dialog>
 {% endmacro %}

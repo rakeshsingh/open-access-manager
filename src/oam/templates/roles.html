@@ -1,32 +1,34 @@
 {% extends "base.html" %}
 {% import "_macros.html" as m %}
-{% block title %}Roles · Access Manager{% endblock %}
+{% block title %}{{ 'Roles you manage' if mine else 'All roles' }}, Access Manager{% endblock %}
 {% block main %}
 <div class="head">
-  <h1>{{ 'My roles' if mine else 'Roles' }}</h1>
+  <div><h1>{{ 'Roles you manage' if mine else 'All roles' }}</h1>{% if mine %}<p>Roles you own, maintain or created.</p>{% endif %}</div>
   {% if admin %}<a class="button" href="/roles/new">New role</a>{% endif %}
 </div>
-<form method="get" class="row">
-  {% if mine %}<input type="hidden" name="mine" value="true">{% endif %}
-  <input type="search" name="q" value="{{ q }}" aria-label="Find a role" placeholder="Find a role">
-  <button class="quiet">Search</button>
-</form>
+<div class="tools">
+  <form method="get" class="find">
+    {% if mine %}<input type="hidden" name="mine" value="true">{% endif %}
+    <input type="search" name="q" value="{{ q }}" aria-label="Find a role" placeholder="Find a role"><button class="quiet">Find</button>
+  </form>
+</div>
 {% if roles %}
-<div class="scroll"><table>
-  <thead><tr><th>Role</th><th class="num">Members</th><th>Membership</th><th>Risk</th><th>Status</th></tr></thead>
+<table class="cards">
+  <thead><tr><th>Role</th>{% if mine %}<th>Your part</th>{% endif %}<th>How people join</th><th>Last reviewed</th><th class="num">Members</th></tr></thead>
   <tbody>
   {% for r in roles %}
   <tr>
-    <td><a href="/roles/{{ r.id }}"><strong>{{ r.name }}</strong></a><br><code>{{ r.id }}</code></td>
-    <td class="num">{{ '{:,}'.format(r.members) }}</td>
-    <td>{{ 'Rule' if r.has_rule else 'Named only' }}{% if r.has_draft %}, rule waiting for approval{% endif %}</td>
-    <td>{{ m.risk(r.risk_tier) }}</td>
-    <td>{{ m.state(r) }}</td>
+    <td><a href="/roles/{{ r.id }}"><strong>{{ r.name }}</strong></a> {{ m.risk(r.risk_tier) }} {{ m.state(r) }}
+      {% if r.description %}<div class="help">{{ r.description }}</div>{% endif %}</td>
+    {% if mine %}<td>{{ m.part(r) }}</td>{% endif %}
+    <td>{{ 'Automatically, by rule' if r.has_rule else 'Someone adds them' }}{% if r.has_draft %}<div class="help">New rule waiting for approval</div>{% endif %}</td>
+    <td class="reviewed">{% if r.reviewed_at %}{{ r.reviewed_at|day }} <div class="help">by {{ r.reviewed_by }}</div>{% else %}<span class="help">Never</span>{% endif %}</td>
+    <td class="num" data-label="Members">{{ '{:,}'.format(r.members) }}</td>
   </tr>
   {% endfor %}
   </tbody>
-</table></div>
-{% elif q %}<p class="empty">No role matches “{{ q }}”.</p>
-{% elif mine %}<p class="empty">You don't own or maintain any roles.</p>
-{% else %}<p class="empty">No roles yet.</p>{% endif %}
+</table>
+{% elif q %}<p class="empty">No role {{ 'you manage ' if mine }}matches “{{ q }}”.</p>
+{% elif mine %}<p class="empty">You don't own or maintain any roles, and haven't created one. See <a href="/roles">all roles</a>.</p>
+{% else %}<p class="empty">No roles yet.{% if admin %} Choose “New role” to create the first one.{% endif %}</p>{% endif %}
 {% endblock %}
