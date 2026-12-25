@@ -45,7 +45,7 @@ function showEnd(end) {
 document.querySelectorAll("time[data-show]").forEach((el) => {
   const t = new Date(el.dateTime);
   const midnight = t.getHours() + t.getMinutes() + t.getSeconds() === 0;
-  el.textContent = el.dataset.show === "end" ? showEnd(t) : el.dataset.show === "start" && midnight ? showDay(t) : t.toLocaleString(undefined, { ...DAY, hour: "2-digit", minute: "2-digit" });
+  el.textContent = el.dataset.show === "day" ? showDay(t) : el.dataset.show === "end" ? showEnd(t) : el.dataset.show === "start" && midnight ? showDay(t) : t.toLocaleString(undefined, { ...DAY, hour: "2-digit", minute: "2-digit" });
 });
 
 // --- messages after a change -----------------------------------------------
@@ -61,10 +61,12 @@ try {
   }
 } catch { /* storage can be blocked */ }
 
-function ask(text, action) {
+function ask(text, action, danger = true) {
   const box = document.getElementById("confirm");
   document.getElementById("confirm-text").textContent = text;
-  box.querySelector("button[value=yes]").textContent = action;
+  const yes = box.querySelector("button[value=yes]");
+  yes.textContent = action;
+  yes.className = danger ? "danger" : "";
   box.returnValue = "no";
   box.showModal();
   box.querySelector("button[value=no]").focus();
@@ -291,7 +293,7 @@ document.querySelectorAll("form[data-api]").forEach((form) => {
     const [method, url] = form.dataset.api.split(" ");
     const body = {};
     for (const [key, value] of new FormData(form, event.submitter)) if (value !== "") body[key] = value;
-    if (form.dataset.confirm && !(await ask(form.dataset.confirm, event.submitter?.textContent ?? "Continue"))) return;
+    if (form.dataset.confirm && !(await ask(form.dataset.confirm, event.submitter?.textContent ?? "Continue", event.submitter?.classList.contains("danger")))) return;
     if ("approve" in body) body.approve = body.approve === "true";
     run(form, async () => {
       const picker = form.querySelector(".picker");

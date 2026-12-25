@@ -12,7 +12,7 @@
 <header class="top">
   <a class="brand" href="/">Access Manager</a>
   <nav aria-label="Main">
-    {% for key, url, text in [('home', '/', 'Home'), ('roles', '/roles', 'Roles'), ('people', '/people', 'People and agents'), ('attention', '/attention', 'Needs attention')] %}
+    {% for key, url, text in [('home', '/', 'Home'), ('mine', '/roles?mine=true', 'Roles you manage'), ('roles', '/roles', 'All roles'), ('people', '/people', 'People and agents'), ('attention', '/attention', 'Needs attention')] %}
     <a href="{{ url }}"{% if page == key %} aria-current="page"{% endif %}>{{ text }}{% if key == 'attention' and attention_count %} <span class="count">{{ attention_count }}</span>{% endif %}</a>
     {% endfor %}
   </nav>

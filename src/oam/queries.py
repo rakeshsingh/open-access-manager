@@ -8,7 +8,8 @@ _OPEN_END = "nullif({}, 'infinity')"  # Python cannot represent an infinite time
 
 ROLE_LIST = """
 SELECT r.id, r.name, r.description, r.risk_tier, r.archived, r.computed_at, r.hold_hash,
-  r.hold_removals, r.hold_total,
+  r.hold_removals, r.hold_total, r.reviewed_at,
+  coalesce((SELECT name FROM identity i WHERE i.id = r.reviewed_by), r.reviewed_by) AS reviewed_by,
   (SELECT count(*) FROM current_member m WHERE m.role_id = r.id) AS members,
   EXISTS (SELECT 1 FROM role_rule u WHERE u.role_id = r.id AND u.status = 'active') AS has_rule,
   EXISTS (SELECT 1 FROM role_rule u WHERE u.role_id = r.id AND u.status = 'draft') AS has_draft,
@@ -39,8 +40,40 @@ def list_roles(conn: Connection, search: str = "", actor: str | None = None) -> 
     ).fetchall()
 
 
+def your_roles(conn: Connection, actor: str, search: str = "") -> list[dict]:
+    """Roles someone owns, maintains or created, and which of those apply.
+
+    Creating a role gives no rights over it, so check `owner` or `maintainer` for that.
+    """
+    holds = (
+        "EXISTS (SELECT 1 FROM role_assignment a WHERE a.role_id = r.id AND a.relation = '{}' "
+        "AND a.valid_from <= now() AND a.valid_until > now() "
+        "AND (a.holder_identity_id = %(actor)s OR a.holder_role_id IN "
+        "(SELECT role_id FROM current_member WHERE identity_id = %(actor)s)))"
+    )
+    return conn.execute(
+        "SELECT l.*, p.owner, p.maintainer, p.creator "  # noqa: S608
+        f"FROM (SELECT r.id, {holds.format('owner')} AS owner, "
+        f"  {holds.format('maintainer')} AS maintainer, r.created_by = %(actor)s AS creator "
+        "  FROM role r WHERE NOT r.archived "
+        "  AND (%(q)s = '' OR strpos(lower(r.name || ' ' || r.id), lower(%(q)s)) > 0)) p "
+        f"JOIN ({ROLE_LIST}) l ON l.id = p.id WHERE p.owner OR p.maintainer OR p.creator "
+        "ORDER BY l.name, l.id LIMIT 500",
+        {"q": search.strip(), "actor": actor},
+    ).fetchall()
+
+
 def get_role(conn: Connection, role_id: str) -> dict | None:
     return conn.execute(ROLE_LIST + "WHERE r.id = %s", (role_id,)).fetchone()
+
+
+def members_hash(conn: Connection, role_id: str) -> str:
+    """Identifies exactly who is in a role now, so a review covers what was on screen."""
+    return conn.execute(
+        "SELECT md5(coalesce(string_agg(identity_id, ' ' ORDER BY identity_id), '')) AS h "
+        "FROM current_member WHERE role_id = %s",
+        (role_id,),
+    ).fetchone()["h"]
 
 
 MEMBER_FILTERS = {
@@ -98,7 +131,7 @@ def member_counts(conn: Connection, role_id: str) -> dict[str, int]:
 
 
 def ending_soon(conn: Connection, actor: str | None, days: int = 14) -> list[dict]:
-    """Named memberships about to end. With `actor`, only in roles they look after."""
+    """Named memberships about to end. With `actor`, only in roles they manage."""
     return conn.execute(
         "SELECT a.id::text AS id, a.role_id, r.name AS role_name, r.risk_tier, "
         "a.holder_identity_id, a.holder_role_id, coalesce(i.name, h.name) AS holder_name, "

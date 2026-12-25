@@ -111,12 +111,14 @@ def history_line(e: dict) -> str:
         "excluded.ended": f"Lifted the exclusion for {who}",
         "removal.held": f"Paused removing {n(d.get('removals', 0))} until someone reviews it",
         "removal.approved": f"Approved removing {n(d.get('removals') or 0)}",
+        "members.reviewed": f"Reviewed {n(d.get('members') or 0)}",
         "members.changed": f"Updated members: {d.get('added')} added, {d.get('removed')} removed",
     }
     return lines.get(e["action"], e["action"])
 
 
 templates.env.filters["ends"] = lambda t: show_time(t, "end")
+templates.env.filters["day"] = lambda t: show_time(t, "day")
 templates.env.filters["starts"] = lambda t: show_time(t, "start")
 templates.env.filters["stamp"] = show_time
 templates.env.filters["parse_time"] = lambda t: datetime.fromisoformat(t) if t else None
@@ -233,19 +235,21 @@ def pages(app: FastAPI) -> None:
     @app.get("/", include_in_schema=False)
     def home(request: Request, conn: auth.Conn, me: auth.Person):
         everything = None if roles.is_admin(conn, me["id"]) else me["id"]
+        yours = queries.your_roles(conn, me["id"])
         return render(
             request, conn, me, "home.html",
             page="home", ending=queries.ending_soon(conn, everything),
             access=queries.identity_roles(conn, me["id"]),
-            managed=queries.list_roles(conn, "", me["id"]),
+            yours=yours, managed=[r for r in yours if r["owner"] or r["maintainer"]],
         )  # fmt: skip
 
     @app.get("/roles", include_in_schema=False)
     def role_list(
         request: Request, conn: auth.Conn, me: auth.Person, q: api.Search = "", mine: bool = False
     ):
-        found = queries.list_roles(conn, q, me["id"] if mine else None)
-        return render(request, conn, me, "roles.html", page="roles", roles=found, q=q, mine=mine)
+        found = queries.your_roles(conn, me["id"], q) if mine else queries.list_roles(conn, q)
+        page = "mine" if mine else "roles"
+        return render(request, conn, me, "roles.html", page=page, roles=found, q=q, mine=mine)
 
     @app.get("/roles/new", include_in_schema=False)
     def new_role(request: Request, conn: auth.Conn, me: auth.Person):
@@ -278,6 +282,7 @@ def pages(app: FastAPI) -> None:
             role=role, rules=rules, names=names, by=by_relation,
             members=members if tab == "members" else [],
             counts=queries.member_counts(conn, role_id),
+            members_hash=queries.members_hash(conn, role_id),
             can=roles.powers(conn, role_id, me["id"]),
             audit=queries.recent_audit(conn, role_id) if tab == "history" else [],
         )  # fmt: skip

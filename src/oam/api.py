@@ -85,6 +85,10 @@ class EndIn(Body):
     valid_until: AwareDatetime | None
 
 
+class ReviewIn(Body):
+    members_hash: Text
+
+
 class DecisionIn(Body):
     approve: bool
 
@@ -152,8 +156,15 @@ def get_role(role_id: str, conn: Conn, me: Person):
     return role | {
         "rules": queries.get_rules(conn, role_id),
         "assignments": queries.list_assignments(conn, role_id),
+        "members_hash": queries.members_hash(conn, role_id),
         "you_can": roles.powers(conn, role_id, me["id"]),
     }
+
+
+@router.post("/roles/{role_id}/review", status_code=204, tags=["roles"])
+def post_review(role_id: str, body: ReviewIn, conn: Conn, me: Person):
+    """Confirm that the current members still need the role."""
+    roles.review_members(conn, me["id"], role_id, body.members_hash)
 
 
 @router.post("/roles/{role_id}/archive", status_code=204, tags=["roles"])

@@ -49,6 +49,16 @@
 
 {% if tab == 'members' %}
 {% if rules.active %}<p>Joins automatically: <strong>{{ describe(rules.active.definition, names) }}</strong></p>{% endif %}
+{% if not role.archived and (role.members or role.reviewed_at) %}
+<div class="review">
+  <p>{% if role.reviewed_at %}Members last reviewed <strong>{{ role.reviewed_at|day }}</strong> by {{ role.reviewed_by }}{% else %}<strong>Members never reviewed</strong>{% endif %}</p>
+  {% if may_manage and role.state == 'current' and role.members %}
+  <form data-api="POST /api/v1/roles/{{ role.id }}/review" data-confirm="This records that you checked {{ 'the only member' if role.members == 1 else 'all {:,} members'.format(role.members) }} of {{ role.name }}, and that they still need it. Remove anyone who doesn't first." data-done="Marked as reviewed">
+    <input type="hidden" name="members_hash" value="{{ members_hash }}">
+    <button class="quiet">Mark as reviewed</button><p class="error" role="alert"></p>
+  </form>{% endif %}
+</div>
+{% endif %}
 {% if counts.all or q %}
 <div class="tools">
   <nav class="filters" aria-label="Which members">

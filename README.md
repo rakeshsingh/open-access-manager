@@ -3,6 +3,8 @@
 Decides who belongs to which role, and why. It covers people, system accounts and AI agents.
 
 - **Time-bound membership:** add people, system accounts, agents or other roles for a day, a week, 30 days or until a date. Access ends by itself. You can extend it or start it later, and the home page lists what ends soon
+- **Roles you manage:** one page with every role you own, maintain or created
+- **Membership reviews:** every role shows when its members were last reviewed and by whom. Owners choose **Mark as reviewed** after checking them
 - **Rule-based membership:** people join and leave as their job changes, with rules such as "direct reports of X", "job family Y at level 6 or above" or "department A"
 - **Owners and maintainers** for each role, held by people or by other roles
 - **Exclusions** that always win
@@ -68,7 +70,7 @@ Rules match people only. Add system accounts and agents by name.
 |---|---|---|---|
 | See roles and members | Yes | Yes | Yes |
 | Add, extend or remove members, add exclusions | Yes | Yes | No |
-| Change rules, nest roles, lift exclusions, change owners, archive | Yes | No | No |
+| Change rules, nest roles, lift exclusions, change owners, mark members as reviewed, archive | Yes | No | No |
 
 Members of the `oam-admins` role can manage every role, and only they can create one.
 

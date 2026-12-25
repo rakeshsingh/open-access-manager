@@ -7,6 +7,8 @@
 
 {% macro risk(tier) %}{% if tier == 'high' %}<span class="tag high">High risk</span>{% endif %}{% endmacro %}
 
+{% macro part(r) %}{{ [r.owner and 'Owner', r.maintainer and 'Maintainer', r.creator and 'Created it']|select|join(', ') }}{% endmacro %}
+
 {% macro kind(k) %}{% if k != 'person' %} <span class="tag">{{ {'system': 'System account', 'agent': 'Agent', 'role': 'Role'}[k] }}</span>{% endif %}{% endmacro %}
 
 {% macro holder(a) %}
@@ -58,7 +60,7 @@
   <form class="stack" id="grant-form"{% if role %} data-role="{{ role.id }}"{% endif %}{% if who %} data-who="{{ who.id }}" data-name="{{ who.name }}"{% endif %}>
     <h2 id="grant-title">{% if role %}Add members to {{ role.name }}{% elif who %}Give {{ who.name }} access{% else %}Give access{% endif %}</h2>
     {% if not who %}{{ picker('grant-who', 'Who?', kinds, multi=true, hint='People, system accounts, agents' ~ (' or roles' if 'role' in kinds else '')) }}{% endif %}
-    {% if not role %}{{ picker('grant-role', 'Which role?', 'role', grantable=true, hint='Roles you look after') }}{% endif %}
+    {% if not role %}{{ picker('grant-role', 'Which role?', 'role', grantable=true, hint='Roles you manage') }}{% endif %}
     {{ length('grant', role and role.risk_tier == 'high') }}
     <p class="help" id="high-note"{% if not (role and role.risk_tier == 'high') %} hidden{% endif %}>This is a high-risk role, so access always needs an end date.</p>
     <label class="check"><input type="checkbox" id="later"> Start on a later date</label>

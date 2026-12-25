@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 
+from . import queries
 from .db import AppError, audit, emit
 from .membership import URGENT, enqueue
 from .rules import RuleError, compile_rule, managers_in
@@ -107,6 +108,22 @@ def archive_role(conn: Connection, actor: str, role_id: str) -> None:
     audit(conn, actor, "role.archived", role_id)
     emit(conn, "role.archived", role_id, {})
     enqueue(conn, role_id, "role_archived", priority=URGENT)
+
+
+def review_members(conn: Connection, actor: str, role_id: str, members_hash: str) -> None:
+    """Record that an owner checked the members and they still need the role."""
+    _need(conn, role_id, actor, "manage")
+    role = queries.get_role(conn, role_id)
+    if role["state"] != "current":
+        raise AppError(409, "The members are still changing. Review them once that is finished")
+    if queries.members_hash(conn, role_id) != members_hash:
+        raise AppError(
+            409, "The members changed since you opened this page. Reload and check again"
+        )
+    conn.execute(
+        "UPDATE role SET reviewed_at = now(), reviewed_by = %s WHERE id = %s", (actor, role_id)
+    )
+    audit(conn, actor, "members.reviewed", role_id, members=role["members"])
 
 
 # --- rules -----------------------------------------------------------------
