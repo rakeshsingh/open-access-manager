@@ -16,41 +16,41 @@
   <h2>Ending in the next 2 weeks</h2>
   {% if ending %}
   <table class="cards">
-    <thead><tr><th>Who</th><th>Role</th><th>Access ends</th><th><span class="hidden">Actions</span></th></tr></thead>
+    <thead><tr><th>Who</th><th>Group</th><th>Access ends</th><th><span class="hidden">Actions</span></th></tr></thead>
     <tbody>{% for a in ending %}<tr>
       <td>{{ m.holder(a) }}</td>
-      <td><a href="/roles/{{ a.role_id }}">{{ a.role_name }}</a></td>
+      <td><a href="/groups/{{ a.group_id }}">{{ a.group_name }}</a></td>
       <td>{{ m.ends(a.valid_until, a.valid_from) }}</td>
       <td class="do">{{ m.change_end(a.id, a.holder_name, a.valid_until, a.risk_tier == 'high') }}</td>
     </tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="empty">No access {{ 'anywhere' if admin else 'in your roles' }} ends in the next 2 weeks.</p>{% endif %}
+  {% else %}<p class="empty">No access {{ 'anywhere' if admin else 'in your groups' }} ends in the next 2 weeks.</p>{% endif %}
 </section>
 {% endif %}
 
 <section>
-  <h2>Roles you manage</h2>
+  <h2>Groups you manage</h2>
   {% if yours %}
   <ul class="entries">{% for r in yours[:10] %}
-    <li><div><a href="/roles/{{ r.id }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }} {{ m.state(r) }}<div class="help">{{ m.part(r) }}</div></div>
+    <li><div><a href="/groups/{{ r.id }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }} {{ m.state(r) }}<div class="help">{{ m.part(r) }}</div></div>
       <span class="help">{{ '{:,}'.format(r.members) }} {{ 'member' if r.members == 1 else 'members' }}</span></li>{% endfor %}
   </ul>
-  {% if yours|length > 10 %}<p><a href="/roles?mine=true">See all {{ yours|length }}</a></p>{% endif %}
-  {% else %}<p class="empty">You don't manage any roles yet. As an admin you can still change <a href="/roles">any role</a>.</p>{% endif %}
+  {% if yours|length > 10 %}<p><a href="/groups?mine=true">See all {{ yours|length }}</a></p>{% endif %}
+  {% else %}<p class="empty">You don't manage any groups yet. As an admin you can still change <a href="/groups">any group</a>.</p>{% endif %}
 </section>
 {% endif %}
 
 <section>
-  <h2>Your access</h2>
+  <h2>Groups you're in</h2>
   {% if access %}
   <table class="cards">
-    <thead><tr><th>Role</th><th>Why you have it</th><th>Access ends</th></tr></thead>
+    <thead><tr><th>Group</th><th>Why you're in it</th><th>Access ends</th></tr></thead>
     <tbody>{% for r in access %}<tr>
-      <td><a href="/roles/{{ r.id }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }}</td>
-      <td>{% for s in r.sources %}{{ {'rule': 'You match its rule', 'static': 'Someone added you', 'nested': 'Through another role'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td><a href="/groups/{{ r.id }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }}</td>
+      <td>{% for s in r.sources %}{{ {'rule': 'You match its rule', 'static': 'Someone added you', 'nested': 'Through another group'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td>{% if r.sources == ['rule'] %}<span class="help">When you stop matching</span>{% else %}{{ m.ends(r.valid_until, r.valid_from) }}{% endif %}</td></tr>{% endfor %}</tbody>
   </table>
-  {% else %}<p class="empty">You don't have any roles. To get one, open it under <a href="/roles">All roles</a> and ask one of its owners.</p>{% endif %}
+  {% else %}<p class="empty">You aren't in any groups. To join one, open it under <a href="/groups">All groups</a> and ask one of its owners.</p>{% endif %}
 </section>
 {% if managed or admin %}{{ m.grant() }}{{ m.end_dialog() }}{% endif %}
 {% endblock %}

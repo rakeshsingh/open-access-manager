@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: ./setup.sh
       - run: docker compose up --build --detach
-      - name: Load data, and check the worker has calculated the admin role
+      - name: Load data, and check the worker has calculated the admin group
         run: |
           token=$(grep OAM_SERVICE_TOKEN .env | cut -d= -f2)
           for i in $(seq 30); do

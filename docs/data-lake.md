@@ -6,7 +6,7 @@ HR and this service each own part of the data. Both publish to the lake, and a s
 |---|---|
 | People: name, manager, department, job, status | HR system |
 | System accounts and agents: name, kind, sponsor | Your workload registry |
-| Roles, and who has them | Open Access Manager |
+| Groups, and who is in them | Open Access Manager |
 | Account IDs in each platform | The sync tool |
 
 ## Loading data
@@ -17,7 +17,7 @@ HR and this service each own part of the data. Both publish to the lake, and a s
 
 Note the changes cursor **before** starting a full export, so nothing falls between the two. You may then see some changes twice, which is harmless if you load by ID.
 
-`role.members_changed` lists who was added, who was removed and whose end date changed (`end_changed`). Other events say only that something changed, so read the export again for details.
+`group.members_changed` lists who was added, who was removed and whose end date changed (`end_changed`). Other events say only that something changed, so read the export again for details.
 
 **Don't rely on this route for terminations.** A lake adds delay, so send urgent disables straight to the identity platform.
 
@@ -30,7 +30,7 @@ Exports use SCIM names ([RFC 7643](https://www.rfc-editor.org/rfc/rfc7643)) wher
 | `users` | Standard User and Enterprise User, plus `urn:oam:params:scim:schemas:extension:1.0:User` for job family, level and location |
 | `groups` | Standard Group, plus `urn:oam:params:scim:schemas:extension:1.0:Group` for risk and description. Members aren't included |
 | `workloads` | `urn:oam:params:scim:schemas:1.0:Workload`, for system accounts and agents |
-| `grants` | `urn:oam:params:scim:schemas:1.0:RoleGrant`, one for each reason someone has a role |
+| `grants` | `urn:oam:params:scim:schemas:1.0:Grant`, one for each reason someone is in a group |
 
 The `urn:oam:` schemas belong to this project. SCIM has no published standard for agents, or for why someone is in a group and until when.
 

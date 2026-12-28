@@ -14,14 +14,14 @@
   {% if identity.sponsor_id %}<div><dt>Sponsor</dt><dd><a href="/identities/{{ identity.sponsor_id }}">{{ identity.sponsor_name }}</a>{% if identity.sponsor_status == 'inactive' %} <span class="tag bad">Has left</span>{% endif %}</dd></div>{% endif %}
 </dl>
 <section>
-  <h2>Access</h2>
-  {% if roles %}
-  <table class="cards"><thead><tr><th>Role</th><th>Why they have it</th><th>Access ends</th></tr></thead><tbody>
-    {% for r in roles %}<tr><td><a href="/roles/{{ r.id }}?q={{ identity.id|urlencode }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }}</td>
-      <td>{% for s in r.sources %}{{ {'rule': 'Matches the rule', 'static': 'Added directly', 'nested': 'Through another role'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+  <h2>Groups they're in</h2>
+  {% if groups %}
+  <table class="cards"><thead><tr><th>Group</th><th>Why they're in it</th><th>Access ends</th></tr></thead><tbody>
+    {% for r in groups %}<tr><td><a href="/groups/{{ r.id }}?q={{ identity.id|urlencode }}">{{ r.name }}</a> {{ m.risk(r.risk_tier) }}</td>
+      <td>{% for s in r.sources %}{{ {'rule': 'Matches the rule', 'static': 'Added directly', 'nested': 'Through another group'}[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
       <td>{% if r.sources == ['rule'] %}<span class="help">When they stop matching</span>{% else %}{{ m.ends(r.valid_until, r.valid_from) }}{% endif %}</td></tr>{% endfor %}
   </tbody></table>
-  {% else %}<p class="empty">No roles.</p>{% endif %}
+  {% else %}<p class="empty">Not in any groups.</p>{% endif %}
 </section>
 {% if sponsored %}
 <section><h2>Agents and accounts they sponsor</h2><ul class="entries">{% for s in sponsored %}

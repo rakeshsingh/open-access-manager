@@ -15,7 +15,7 @@ OK = {"attr": "department", "op": "eq", "value": "Eng"}
         {"any": "x"},
         {"any": [OK], "all": [OK]},
         {"attr": "password", "op": "eq", "value": "x"},
-        {"attr": "id; DROP TABLE role", "op": "eq", "value": "x"},
+        {"attr": "id; DROP TABLE group", "op": "eq", "value": "x"},
         {"attr": ["department"], "op": "eq", "value": "x"},
         {"attr": "department", "op": "= 1 OR 1", "value": "x"},
         {"attr": "department", "op": "gte", "value": "x"},
@@ -40,7 +40,7 @@ def test_bad_rules_are_refused(rule):
 
 
 def test_values_are_parameters_not_sql():
-    nasty = "x'); DROP TABLE role; --"
+    nasty = "x'); DROP TABLE group; --"
     condition, params, fields = compile_rule({"attr": "department", "op": "eq", "value": nasty})
     assert nasty not in condition.as_string(None)
     assert params == [nasty]

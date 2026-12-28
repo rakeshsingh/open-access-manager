@@ -1,5 +1,6 @@
 """The web application: pages, sign-in and error handling."""
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -13,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
 
-from . import __version__, api, auth, queries, roles
+from . import __version__, api, auth, groups, queries
 from .config import Settings
 from .db import AppError, make_pool
 from .rules import ATTRIBUTES
@@ -93,8 +94,8 @@ def history_line(e: dict) -> str:
     d, who = e["detail"], e["holder_name"]
     n = lambda count: "1 member" if count == 1 else f"{count:,} members"  # noqa: E731
     lines = {
-        "role.created": "Created this role",
-        "role.archived": "Archived this role",
+        "group.created": "Created this group",
+        "group.archived": "Archived this group",
         "rule.active": "Saved a new rule",
         "rule.draft": "Proposed a new rule",
         "rule.approved": "Approved the proposed rule",
@@ -114,7 +115,9 @@ def history_line(e: dict) -> str:
         "members.reviewed": f"Reviewed {n(d.get('members') or 0)}",
         "members.changed": f"Updated members: {d.get('added')} added, {d.get('removed')} removed",
     }
-    return lines.get(e["action"], e["action"])
+    # Groups were called roles at first, and old audit entries can't be changed.
+    action = re.sub(r"^role\.", "group.", e["action"])
+    return lines.get(action, action)
 
 
 templates.env.filters["ends"] = lambda t: show_time(t, "end")
@@ -178,7 +181,7 @@ def pages(app: FastAPI) -> None:
         attention = queries.attention(conn)
         shared = {
             "me": me,
-            "admin": roles.is_admin(conn, me["id"]),
+            "admin": groups.is_admin(conn, me["id"]),
             "attention": attention,
             "attention_count": sum(len(v) for v in attention.values()),
             "worker": queries.worker_status(conn),
@@ -195,11 +198,11 @@ def pages(app: FastAPI) -> None:
         people = conn.execute(
             "SELECT i.id, i.name, i.department, "
             "EXISTS (SELECT 1 FROM current_member m WHERE m.identity_id = i.id "
-            "  AND m.role_id = %(admin)s) AS admin "
+            "  AND m.group_id = %(admin)s) AS admin "
             "FROM identity i WHERE i.kind = 'person' AND i.status = 'active' "
             "AND strpos(lower(i.name || ' ' || i.id), lower(%(q)s)) > 0 "
             "ORDER BY admin DESC, i.name LIMIT 30",
-            {"q": q.strip(), "admin": roles.ADMIN_ROLE},
+            {"q": q.strip(), "admin": groups.ADMIN_GROUP},
         ).fetchall()
         return templates.TemplateResponse(
             request, "sign_in.html", {"people": people, "q": q, "me": None}
@@ -234,57 +237,59 @@ def pages(app: FastAPI) -> None:
 
     @app.get("/", include_in_schema=False)
     def home(request: Request, conn: auth.Conn, me: auth.Person):
-        everything = None if roles.is_admin(conn, me["id"]) else me["id"]
-        yours = queries.your_roles(conn, me["id"])
+        everything = None if groups.is_admin(conn, me["id"]) else me["id"]
+        yours = queries.your_groups(conn, me["id"])
         return render(
             request, conn, me, "home.html",
             page="home", ending=queries.ending_soon(conn, everything),
-            access=queries.identity_roles(conn, me["id"]),
+            access=queries.identity_groups(conn, me["id"]),
             yours=yours, managed=[r for r in yours if r["owner"] or r["maintainer"]],
         )  # fmt: skip
 
-    @app.get("/roles", include_in_schema=False)
-    def role_list(
+    @app.get("/groups", include_in_schema=False)
+    def group_list(
         request: Request, conn: auth.Conn, me: auth.Person, q: api.Search = "", mine: bool = False
     ):
-        found = queries.your_roles(conn, me["id"], q) if mine else queries.list_roles(conn, q)
-        page = "mine" if mine else "roles"
-        return render(request, conn, me, "roles.html", page=page, roles=found, q=q, mine=mine)
+        found = queries.your_groups(conn, me["id"], q) if mine else queries.list_groups(conn, q)
+        page = "mine" if mine else "groups"
+        return render(request, conn, me, "groups.html", page=page, groups=found, q=q, mine=mine)
 
-    @app.get("/roles/new", include_in_schema=False)
-    def new_role(request: Request, conn: auth.Conn, me: auth.Person):
-        return render(request, conn, me, "role_new.html", page="roles")
+    @app.get("/groups/new", include_in_schema=False)
+    def new_group(request: Request, conn: auth.Conn, me: auth.Person):
+        return render(request, conn, me, "group_new.html", page="groups")
 
-    @app.get("/roles/{role_id}", include_in_schema=False)
-    def role_page(
-        request: Request, role_id: str, conn: auth.Conn, me: auth.Person,
+    @app.get("/groups/{group_id}", include_in_schema=False)
+    def group_page(
+        request: Request, group_id: str, conn: auth.Conn, me: auth.Person,
         tab: Literal["members", "rule", "owners", "exclusions", "history", "settings"] = "members",
         show: Literal["all", "limited", "named", "rule", "nested"] = "all",
         q: api.Search = "", after: api.Search = "",
     ):  # fmt: skip
-        role = queries.get_role(conn, role_id)
-        if role is None:
-            raise AppError(404, "Role not found")
-        assignments = queries.list_assignments(conn, role_id)
-        by_relation = {r: [a for a in assignments if a["relation"] == r] for r in roles.RELATIONS}
-        rules = queries.get_rules(conn, role_id)
-        managers = set().union(*(roles.managers_in(r["definition"]) for r in rules.values()), set())
+        group = queries.get_group(conn, group_id)
+        if group is None:
+            raise AppError(404, "Group not found")
+        assignments = queries.list_assignments(conn, group_id)
+        by_relation = {r: [a for a in assignments if a["relation"] == r] for r in groups.RELATIONS}
+        rules = queries.get_rules(conn, group_id)
+        managers = set().union(
+            *(groups.managers_in(r["definition"]) for r in rules.values()), set()
+        )
         names = {
             r["id"]: r["name"]
             for r in conn.execute(
                 "SELECT id, name FROM identity WHERE id = ANY(%s)", (list(managers),)
             )
         }
-        members = queries.list_members(conn, role_id, q, after, 50, show)
+        members = queries.list_members(conn, group_id, q, after, 50, show)
         return render(
-            request, conn, me, "role.html",
-            page="roles", tab=tab, show=show, q=q, after=after,
-            role=role, rules=rules, names=names, by=by_relation,
+            request, conn, me, "group.html",
+            page="groups", tab=tab, show=show, q=q, after=after,
+            group=group, rules=rules, names=names, by=by_relation,
             members=members if tab == "members" else [],
-            counts=queries.member_counts(conn, role_id),
-            members_hash=queries.members_hash(conn, role_id),
-            can=roles.powers(conn, role_id, me["id"]),
-            audit=queries.recent_audit(conn, role_id) if tab == "history" else [],
+            counts=queries.member_counts(conn, group_id),
+            members_hash=queries.members_hash(conn, group_id),
+            can=groups.powers(conn, group_id, me["id"]),
+            audit=queries.recent_audit(conn, group_id) if tab == "history" else [],
         )  # fmt: skip
 
     @app.get("/people", include_in_schema=False)
@@ -300,10 +305,10 @@ def pages(app: FastAPI) -> None:
         identity = queries.get_identity(conn, identity_id)
         if identity is None:
             raise AppError(404, "Identity not found")
-        can_grant = roles.is_admin(conn, me["id"]) or queries.list_roles(conn, "", me["id"])
+        can_grant = groups.is_admin(conn, me["id"]) or queries.list_groups(conn, "", me["id"])
         return render(
             request, conn, me, "identity.html",
-            page="people", identity=identity, roles=queries.identity_roles(conn, identity_id),
+            page="people", identity=identity, groups=queries.identity_groups(conn, identity_id),
             sponsored=queries.sponsored(conn, identity_id), can_grant=bool(can_grant),
         )  # fmt: skip
 

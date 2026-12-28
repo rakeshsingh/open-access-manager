@@ -26,9 +26,9 @@ async function run(form, work) {
 }
 
 // Wait briefly for the worker, so the page that comes next shows the result.
-async function settled(role) {
+async function settled(group) {
   for (let i = 0; i < 12; i++) {
-    const response = await fetch(`/api/v1/roles/${role}`).catch(() => null);
+    const response = await fetch(`/api/v1/groups/${group}`).catch(() => null);
     if (response?.ok && (await response.json()).state !== "updating") return;
     await new Promise((next) => setTimeout(next, 400));
   }
@@ -73,9 +73,9 @@ function ask(text, action, danger = true) {
   return new Promise((done) => box.addEventListener("close", () => done(box.returnValue === "yes"), { once: true }));
 }
 
-// --- people and role picker ------------------------------------------------
+// --- people and group picker ------------------------------------------------
 
-const KIND = { person: "", system: "System account", agent: "Agent", role: "Role" };
+const KIND = { person: "", system: "System account", agent: "Agent", group: "Group" };
 
 // box.picks holds the choices. With data-multi there can be several, shown as chips.
 function setUpPicker(box) {
@@ -209,13 +209,13 @@ document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("cli
 const grant = document.getElementById("grant-form");
 if (grant) {
   const who = document.getElementById("grant-who")?.closest(".picker");
-  const role = document.getElementById("grant-role")?.closest(".picker");
+  const group = document.getElementById("grant-group")?.closest(".picker");
   const length = grant.querySelector(".length");
   const isLater = document.getElementById("later"), start = document.getElementById("start");
   const button = document.getElementById("grant-button");
   grant.addEventListener("picked", () => {
-    if (role) {
-      const high = role.picks[0]?.risk_tier === "high";
+    if (group) {
+      const high = group.picks[0]?.risk_tier === "high";
       length.high(high);
       document.getElementById("high-note").hidden = !high;
     } else button.textContent = who.picks.length > 1 ? `Add ${who.picks.length} members` : "Add member" + (who.picks.length ? "" : "s");
@@ -232,24 +232,24 @@ if (grant) {
   grant.addEventListener("submit", (e) => {
     e.preventDefault();
     run(grant, async () => {
-      const typed = [who, role].find((p) => p && p.querySelector("input").value.trim() && !p.picks.length);
+      const typed = [who, group].find((p) => p && p.querySelector("input").value.trim() && !p.picks.length);
       if (typed) throw new Error(`Choose “${typed.querySelector("input").value.trim()}” from the list`);
       const holders = who ? who.picks : [{ id: grant.dataset.who, kind: "person", name: grant.dataset.name }];
       if (!holders.length) throw new Error("Choose who to add");
-      if (role && !role.picks.length) throw new Error("Choose a role");
+      if (group && !group.picks.length) throw new Error("Choose a group");
       if (isLater.checked && !start.value) throw new Error("Choose the first day");
       const from = isLater.checked ? fromInput(start.value) : null, end = length.end();
       if (from && end && end <= from) throw new Error("The last day is before the first day");
       const names = holders.length === 1 ? holders[0].name : `${holders.length} members`;
-      const roleId = grant.dataset.role ?? role.picks[0].id;
-      await send("POST", `/api/v1/roles/${roleId}/members`, {
-        holders: holders.map((h) => ({ kind: h.kind === "role" ? "role" : "identity", id: h.id })),
+      const groupId = grant.dataset.group ?? group.picks[0].id;
+      await send("POST", `/api/v1/groups/${groupId}/members`, {
+        holders: holders.map((h) => ({ kind: h.kind === "group" ? "group" : "identity", id: h.id })),
         valid_from: from && from > new Date() ? from.toISOString() : null,
         valid_until: end?.toISOString() ?? null,
         reason: document.getElementById("grant-reason").value,
       });
-      later(`Added ${names}${role ? ` to ${role.picks[0].name}` : ""}${from ? ` from ${showDay(from)}` : ""}${end ? ` until ${showEnd(end)}` : ", with no end date"}`);
-      await settled(roleId);
+      later(`Added ${names}${group ? ` to ${group.picks[0].name}` : ""}${from ? ` from ${showDay(from)}` : ""}${end ? ` until ${showEnd(end)}` : ", with no end date"}`);
+      await settled(groupId);
       location.reload();
     });
   });
@@ -300,7 +300,7 @@ document.querySelectorAll("form[data-api]").forEach((form) => {
       if (picker) {
         const [picked] = picker.picks;
         if (!picked) throw new Error("Choose a name from the list");
-        body[url.endsWith("/roles") ? "owner_id" : picked.kind === "role" ? "role_id" : "identity_id"] = picked.id;
+        body[url.endsWith("/groups") ? "owner_id" : picked.kind === "group" ? "group_id" : "identity_id"] = picked.id;
       }
       const result = await send(method, url, body);
       if (form.dataset.done) later(form.dataset.done);
@@ -325,7 +325,7 @@ document.querySelectorAll("[data-from]").forEach((id) => {
 function showPreview(output, p) {
   const people = (n) => (n === 1 ? "1 person" : `${n.toLocaleString()} people`);
   const list = (rows, n) => rows.slice(0, 5).map((r) => r.name).join(", ") + (n > 5 ? ` and ${(n - 5).toLocaleString()} more` : "");
-  const lines = [`${people(p.total)} would have this role.`];
+  const lines = [`${people(p.total)} would be in this group.`];
   if (p.added) lines.push(`Adds ${p.added.toLocaleString()}: ${list(p.added_sample, p.added)}.`);
   if (p.removed) lines.push(`Removes ${p.removed.toLocaleString()}: ${list(p.removed_sample, p.removed)}.`);
   if (!p.added && !p.removed) lines.push("Nobody is added or removed.");
@@ -342,7 +342,7 @@ document.querySelectorAll("[data-preview]").forEach((button) =>
 
 const ruleForm = document.getElementById("rule-form");
 if (ruleForm) {
-  const url = `/api/v1/roles/${ruleForm.dataset.role}/rule`;
+  const url = `/api/v1/groups/${ruleForm.dataset.group}/rule`;
   const rows = document.getElementById("conditions");
   const match = document.getElementById("match");
   const json = document.getElementById("rule-json");
@@ -456,7 +456,7 @@ if (ruleForm) {
     run(ruleForm, async () => { await send("PUT", url, { definition: read() }); later(ruleForm.dataset.high ? "Rule sent for approval" : "Rule saved"); location.reload(); });
   });
   document.getElementById("remove-rule")?.addEventListener("click", async () => {
-    if (await ask("People who have this role only because of the rule will lose it.", "Remove rule"))
+    if (await ask("People who are in this group only because of the rule will be removed.", "Remove rule"))
       run(ruleForm, async () => { await send("PUT", url, { definition: null }); later("Rule removed"); location.reload(); });
   });
 }
@@ -466,7 +466,7 @@ if (ruleForm) {
 const head = document.querySelector("[data-state=updating]");
 if (head) {
   const poll = async () => {
-    const response = await fetch(`/api/v1/roles/${head.dataset.role}`).catch(() => null);
+    const response = await fetch(`/api/v1/groups/${head.dataset.group}`).catch(() => null);
     const busy = !response?.ok || (await response.json()).state === "updating";
     // Never reload over a form someone is filling in.
     const editing = document.querySelector("dialog[open], main details[open], main input:focus, main select:focus");

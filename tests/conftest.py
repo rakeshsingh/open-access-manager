@@ -23,7 +23,7 @@ def pool():
         conn.execute("DROP SCHEMA public CASCADE")
         conn.execute("CREATE SCHEMA public")
     with pool.connection() as conn:
-        assert migrate(conn) == ["001_initial.sql", "002_role_review.sql"]
+        assert migrate(conn) == ["001_initial.sql", "002_role_review.sql", "003_role_to_group.sql"]
         assert migrate(conn) == []
     yield pool
     pool.close()
@@ -73,37 +73,37 @@ class World:
         body = {"identities": list(changes)} | options
         return self.call("service", "POST", "/identities/import", body)
 
-    def role(self, id_, owner="boss", risk="low"):
+    def group(self, id_, owner="boss", risk="low"):
         body = {"id": id_, "name": id_.title(), "risk_tier": risk, "owner_id": owner}
-        self.call("admin", "POST", "/roles", body)
+        self.call("admin", "POST", "/groups", body)
 
-    def rule(self, role, definition, who="boss", expect=None):
+    def rule(self, group, definition, who="boss", expect=None):
         body = {"definition": definition}
-        return self.call(who, "PUT", f"/roles/{role}/rule", body, expect)
+        return self.call(who, "PUT", f"/groups/{group}/rule", body, expect)
 
-    def assign(self, role, relation="member", who="boss", expect=None, **body):
+    def assign(self, group, relation="member", who="boss", expect=None, **body):
         body = {"relation": relation} | body
-        return self.call(who, "POST", f"/roles/{role}/assignments", body, expect).get("id")
+        return self.call(who, "POST", f"/groups/{group}/assignments", body, expect).get("id")
 
     def end(self, key, who="boss", expect=None):
         return self.call(who, "POST", f"/assignments/{key}/end", expect=expect)
 
-    def members(self, role):
-        rows = self.sql("SELECT identity_id FROM current_member WHERE role_id = %s", (role,))
+    def members(self, group):
+        rows = self.sql("SELECT identity_id FROM current_member WHERE group_id = %s", (group,))
         return {r["identity_id"] for r in rows}
 
-    def state(self, role):
-        return self.call("admin", "GET", f"/roles/{role}")["state"]
+    def state(self, group):
+        return self.call("admin", "GET", f"/groups/{group}")["state"]
 
-    def pass_time(self, role, key, started_only=False):
+    def pass_time(self, group, key, started_only=False):
         """Pretend an assignment has started, or ended, and its jobs are due."""
         self.sql(
-            "UPDATE role_assignment SET valid_from = now() - interval '1 hour', valid_until = "
+            "UPDATE group_assignment SET valid_from = now() - interval '1 hour', valid_until = "
             "CASE WHEN %s THEN valid_until ELSE now() - interval '1 second' END "
             "WHERE id::text = %s",
             (started_only, key),
         )
-        self.sql("UPDATE recompute_job SET run_after = now() WHERE role_id = %s", (role,))
+        self.sql("UPDATE recompute_job SET run_after = now() WHERE group_id = %s", (group,))
 
 
 @pytest.fixture
@@ -112,7 +112,7 @@ def world(pool):
         # The audit trigger refuses TRUNCATE, so lift it only for test cleanup.
         conn.execute("ALTER TABLE audit_event DISABLE TRIGGER USER")
         conn.execute(
-            "TRUNCATE identity, role, role_rule, role_assignment, effective_member, "
+            "TRUNCATE identity, access_group, group_rule, group_assignment, effective_member, "
             "recompute_job, outbox, audit_event"
         )
         conn.execute("ALTER TABLE audit_event ENABLE TRIGGER USER")

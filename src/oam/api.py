@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Query
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
-from . import queries, roles, scim
+from . import groups, queries, scim
 from .auth import Conn, Person, Service
 from .db import AppError
 from .identities import import_identities
@@ -48,7 +48,7 @@ class ImportIn(Body):
     allow_mass_deactivation: bool = False
 
 
-class RoleIn(Body):
+class GroupIn(Body):
     id: Text
     name: Text
     description: LongText = ""
@@ -63,14 +63,14 @@ class RuleIn(Body):
 class AssignmentIn(Body):
     relation: Literal["owner", "maintainer", "member", "excluded"]
     identity_id: Text | None = None
-    role_id: Text | None = None
+    group_id: Text | None = None
     valid_from: AwareDatetime | None = None
     valid_until: AwareDatetime | None = None
     reason: LongText = ""
 
 
 class HolderIn(Body):
-    kind: Literal["identity", "role"]
+    kind: Literal["identity", "group"]
     id: Text
 
 
@@ -130,127 +130,127 @@ def get_export(
 # --- for people ------------------------------------------------------------
 
 
-@router.get("/roles", tags=["roles"])
-def get_roles(conn: Conn, _: Person, q: Search = ""):
-    return queries.list_roles(conn, q)
+@router.get("/groups", tags=["groups"])
+def get_groups(conn: Conn, _: Person, q: Search = ""):
+    return queries.list_groups(conn, q)
 
 
-@router.post("/roles", status_code=201, tags=["roles"])
-def post_role(body: RoleIn, conn: Conn, me: Person):
-    roles.create_role(
+@router.post("/groups", status_code=201, tags=["groups"])
+def post_group(body: GroupIn, conn: Conn, me: Person):
+    groups.create_group(
         conn, me["id"], body.id, body.name, body.risk_tier, body.owner_id, body.description
     )
     return {"id": body.id}
 
 
-def _role(conn: Conn, role_id: str) -> dict:
-    role = queries.get_role(conn, role_id)
-    if role is None:
-        raise AppError(404, "Role not found")
-    return role
+def _group(conn: Conn, group_id: str) -> dict:
+    group = queries.get_group(conn, group_id)
+    if group is None:
+        raise AppError(404, "Group not found")
+    return group
 
 
-@router.get("/roles/{role_id}", tags=["roles"])
-def get_role(role_id: str, conn: Conn, me: Person):
-    role = _role(conn, role_id)
-    return role | {
-        "rules": queries.get_rules(conn, role_id),
-        "assignments": queries.list_assignments(conn, role_id),
-        "members_hash": queries.members_hash(conn, role_id),
-        "you_can": roles.powers(conn, role_id, me["id"]),
+@router.get("/groups/{group_id}", tags=["groups"])
+def get_group(group_id: str, conn: Conn, me: Person):
+    group = _group(conn, group_id)
+    return group | {
+        "rules": queries.get_rules(conn, group_id),
+        "assignments": queries.list_assignments(conn, group_id),
+        "members_hash": queries.members_hash(conn, group_id),
+        "you_can": groups.powers(conn, group_id, me["id"]),
     }
 
 
-@router.post("/roles/{role_id}/review", status_code=204, tags=["roles"])
-def post_review(role_id: str, body: ReviewIn, conn: Conn, me: Person):
-    """Confirm that the current members still need the role."""
-    roles.review_members(conn, me["id"], role_id, body.members_hash)
+@router.post("/groups/{group_id}/review", status_code=204, tags=["groups"])
+def post_review(group_id: str, body: ReviewIn, conn: Conn, me: Person):
+    """Confirm that the current members still need the group."""
+    groups.review_members(conn, me["id"], group_id, body.members_hash)
 
 
-@router.post("/roles/{role_id}/archive", status_code=204, tags=["roles"])
-def post_archive(role_id: str, conn: Conn, me: Person):
-    roles.archive_role(conn, me["id"], role_id)
+@router.post("/groups/{group_id}/archive", status_code=204, tags=["groups"])
+def post_archive(group_id: str, conn: Conn, me: Person):
+    groups.archive_group(conn, me["id"], group_id)
 
 
-@router.get("/roles/{role_id}/members", tags=["roles"])
+@router.get("/groups/{group_id}/members", tags=["groups"])
 def get_members(
-    role_id: str, conn: Conn, _: Person, q: Search = "", after: Search = "", limit: Limit = 100
+    group_id: str, conn: Conn, _: Person, q: Search = "", after: Search = "", limit: Limit = 100
 ):
-    _role(conn, role_id)
-    return queries.list_members(conn, role_id, q, after, limit)
+    _group(conn, group_id)
+    return queries.list_members(conn, group_id, q, after, limit)
 
 
-@router.put("/roles/{role_id}/rule", tags=["rules"])
-def put_rule(role_id: str, body: RuleIn, conn: Conn, me: Person):
-    return {"status": roles.set_rule(conn, me["id"], role_id, body.definition)}
+@router.put("/groups/{group_id}/rule", tags=["rules"])
+def put_rule(group_id: str, body: RuleIn, conn: Conn, me: Person):
+    return {"status": groups.set_rule(conn, me["id"], group_id, body.definition)}
 
 
-@router.post("/roles/{role_id}/rule/preview", tags=["rules"])
-def post_preview(role_id: str, body: RuleIn, conn: Conn, me: Person):
-    _role(conn, role_id)
-    if not roles.powers(conn, role_id, me["id"])["manage"]:
-        raise AppError(403, "Only an owner of this role can preview a rule")
+@router.post("/groups/{group_id}/rule/preview", tags=["rules"])
+def post_preview(group_id: str, body: RuleIn, conn: Conn, me: Person):
+    _group(conn, group_id)
+    if not groups.powers(conn, group_id, me["id"])["manage"]:
+        raise AppError(403, "Only an owner of this group can preview a rule")
     if body.definition is not None:
-        roles.check_rule(conn, body.definition)
-    return preview(conn, role_id, body.definition)
+        groups.check_rule(conn, body.definition)
+    return preview(conn, group_id, body.definition)
 
 
-@router.post("/roles/{role_id}/rule/{version}/decision", status_code=204, tags=["rules"])
-def post_decision(role_id: str, version: int, body: DecisionIn, conn: Conn, me: Person):
-    roles.decide_rule(conn, me["id"], role_id, version, body.approve)
+@router.post("/groups/{group_id}/rule/{version}/decision", status_code=204, tags=["rules"])
+def post_decision(group_id: str, version: int, body: DecisionIn, conn: Conn, me: Person):
+    groups.decide_rule(conn, me["id"], group_id, version, body.approve)
 
 
-@router.post("/roles/{role_id}/assignments", status_code=201, tags=["assignments"])
-def post_assignment(role_id: str, body: AssignmentIn, conn: Conn, me: Person):
-    key = roles.add_assignment(
-        conn, me["id"], role_id, body.relation, body.identity_id, body.role_id,
+@router.post("/groups/{group_id}/assignments", status_code=201, tags=["assignments"])
+def post_assignment(group_id: str, body: AssignmentIn, conn: Conn, me: Person):
+    key = groups.add_assignment(
+        conn, me["id"], group_id, body.relation, body.identity_id, body.group_id,
         body.valid_from, body.valid_until, body.reason,
     )  # fmt: skip
     return {"id": key}
 
 
-@router.post("/roles/{role_id}/members", status_code=201, tags=["assignments"])
-def post_members(role_id: str, body: MembersIn, conn: Conn, me: Person):
+@router.post("/groups/{group_id}/members", status_code=201, tags=["assignments"])
+def post_members(group_id: str, body: MembersIn, conn: Conn, me: Person):
     """Add up to 200 members with the same start, end and reason."""
     holders = [(h.kind, h.id) for h in body.holders]
-    added = roles.add_members(
-        conn, me["id"], role_id, holders, body.valid_from, body.valid_until, body.reason
+    added = groups.add_members(
+        conn, me["id"], group_id, holders, body.valid_from, body.valid_until, body.reason
     )
     return {"added": added}
 
 
 @router.put("/assignments/{assignment_id}/end-date", status_code=204, tags=["assignments"])
 def put_end_date(assignment_id: str, body: EndIn, conn: Conn, me: Person):
-    roles.change_end(conn, me["id"], assignment_id, body.valid_until)
+    groups.change_end(conn, me["id"], assignment_id, body.valid_until)
 
 
 @router.post("/assignments/{assignment_id}/end", status_code=204, tags=["assignments"])
 def post_end(assignment_id: str, conn: Conn, me: Person):
-    roles.end_assignment(conn, me["id"], assignment_id)
+    groups.end_assignment(conn, me["id"], assignment_id)
 
 
-@router.post("/roles/{role_id}/release-hold", status_code=204, tags=["roles"])
-def post_release(role_id: str, body: ReleaseIn, conn: Conn, me: Person):
-    roles.release_hold(conn, me["id"], role_id, body.hold_hash)
+@router.post("/groups/{group_id}/release-hold", status_code=204, tags=["groups"])
+def post_release(group_id: str, body: ReleaseIn, conn: Conn, me: Person):
+    groups.release_hold(conn, me["id"], group_id, body.hold_hash)
 
 
-@router.get("/identities/{identity_id}/roles", tags=["identities"])
-def get_identity_roles(identity_id: str, conn: Conn, _: Person):
+@router.get("/identities/{identity_id}/groups", tags=["identities"])
+def get_identity_groups(identity_id: str, conn: Conn, _: Person):
     if queries.get_identity(conn, identity_id) is None:
         raise AppError(404, "Identity not found")
-    return queries.identity_roles(conn, identity_id)
+    return queries.identity_groups(conn, identity_id)
 
 
 @router.get("/search", tags=["identities"])
 def get_search(conn: Conn, me: Person, q: Search = "", grantable: bool = False):
-    """Find people, accounts, agents and roles. With `grantable`, only roles you can add to."""
+    """Find people, accounts, agents and groups. With `grantable`, only groups you can add to."""
     if not q.strip():
         return []
     if grantable:
-        actor = None if roles.is_admin(conn, me["id"]) else me["id"]
-        found = queries.list_roles(conn, q, actor)[:20]
+        actor = None if groups.is_admin(conn, me["id"]) else me["id"]
+        found = queries.list_groups(conn, q, actor)[:20]
         return [
-            {"id": r["id"], "name": r["name"], "kind": "role", "risk_tier": r["risk_tier"]}
+            {"id": r["id"], "name": r["name"], "kind": "group", "risk_tier": r["risk_tier"]}
             for r in found
         ]
     return queries.search_holders(conn, q)
