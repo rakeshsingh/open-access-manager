@@ -39,10 +39,10 @@ def migrate(conn: Connection) -> list[str]:
     return applied
 
 
-def audit(conn: Connection, actor: str, action: str, role_id: str | None, **detail) -> None:
+def audit(conn: Connection, actor: str, action: str, group_id: str | None, **detail) -> None:
     conn.execute(
-        "INSERT INTO audit_event (actor, action, role_id, detail) VALUES (%s, %s, %s, %s)",
-        (actor, action, role_id, Jsonb(detail)),
+        "INSERT INTO audit_event (actor, action, group_id, detail) VALUES (%s, %s, %s, %s)",
+        (actor, action, group_id, Jsonb(detail)),
     )
 
 

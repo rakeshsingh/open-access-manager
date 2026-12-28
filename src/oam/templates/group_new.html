@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% block title %}New group, Access Manager{% endblock %}
+{% block main %}
+<div class="narrow">
+  <h1>New group</h1>
+  {% if admin %}
+  <form class="stack" data-api="POST /api/v1/groups" data-go="/groups/{id}" data-done="Group created">
+    <label for="name">Name</label>
+    <input id="name" name="name" required maxlength="200">
+    <label for="description">What does it give access to? <span class="help">(optional)</span></label>
+    <textarea id="description" name="description" rows="2" maxlength="2000"></textarea>
+    {{ m.picker('owner', 'Who owns it?', 'person') }}
+    <fieldset>
+      <legend>How sensitive is it?</legend>
+      {% for value, title, text in [('low', 'Low', 'Little harm if the wrong person is in it.'), ('medium', 'Medium', 'The usual choice.'), ('high', 'High', 'Everyone added needs an end date, and a second person approves rules.')] %}
+      <label class="option"><input type="radio" name="risk_tier" value="{{ value }}"{% if value == 'medium' %} checked{% endif %}><span><strong>{{ title }}</strong> <span class="help">{{ text }}</span></span></label>
+      {% endfor %}
+    </fieldset>
+    <label for="id">ID for other systems</label>
+    <input id="id" name="id" required pattern="[a-z0-9][a-z0-9\-]{1,62}" title="2 to 63 lowercase letters, digits or hyphens" aria-describedby="id-help" data-from="name">
+    <p class="help" id="id-help">Filled in from the name. It can't be changed later.</p>
+    <p class="error" role="alert"></p>
+    <div class="actions"><button>Create group</button><a class="button quiet" href="/groups">Cancel</a></div>
+    <p class="help">Next, you'll add members or set a rule.</p>
+  </form>
+  {% else %}<p>Only a platform admin can create groups.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,6 +1,6 @@
 """Dynamic membership rules.
 
-A rule is JSON made of groups and conditions:
+A rule is JSON: conditions, optionally combined with "all" and "any":
 
     {"any": [
       {"reports_to": "emp-1", "depth": "direct"},

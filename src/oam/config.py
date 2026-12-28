@@ -11,7 +11,7 @@ class Settings:
     secret_key: str = ""
     service_token: str = ""
     # A recalculation is held when it would remove more than guard_min members
-    # AND more than guard_percent of the role.
+    # AND more than guard_percent of the group.
     guard_min: int = 10
     guard_percent: int = 20
 

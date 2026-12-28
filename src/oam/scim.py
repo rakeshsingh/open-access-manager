@@ -14,8 +14,8 @@ GROUP = "urn:ietf:params:scim:schemas:core:2.0:Group"
 # Not standardized: this project's own schemas.
 OAM_USER = "urn:oam:params:scim:schemas:extension:1.0:User"
 OAM_WORKLOAD = "urn:oam:params:scim:schemas:1.0:Workload"
-OAM_ROLE = "urn:oam:params:scim:schemas:extension:1.0:Group"
-OAM_GRANT = "urn:oam:params:scim:schemas:1.0:RoleGrant"
+OAM_GROUP = "urn:oam:params:scim:schemas:extension:1.0:Group"
+OAM_GRANT = "urn:oam:params:scim:schemas:1.0:Grant"
 
 
 def _clean(d: dict) -> dict:
@@ -65,11 +65,11 @@ def workload(i: dict) -> dict:
 
 def group(r: dict) -> dict:
     return {
-        "schemas": [GROUP, OAM_ROLE],
+        "schemas": [GROUP, OAM_GROUP],
         "id": r["id"],
         "externalId": r["id"],
         "displayName": r["name"],
-        OAM_ROLE: {
+        OAM_GROUP: {
             "description": r["description"],
             "riskTier": r["risk_tier"],
             "active": not r["archived"],
@@ -83,7 +83,7 @@ def grant(g: dict) -> dict:
         {
             "schemas": [OAM_GRANT],
             "id": g["key"],
-            "group": {"value": g["role_id"]},
+            "group": {"value": g["group_id"]},
             "member": {"value": g["identity_id"], "kind": g["kind"]},
             "source": {"type": g["source_type"], "value": g["source_id"]},
             "validUntil": g["until"],
@@ -100,13 +100,14 @@ _QUERIES = {
         "SELECT *, id AS key FROM identity WHERE kind <> 'person' AND id > %s ORDER BY id LIMIT %s",
         workload,
     ),
-    "groups": ("SELECT *, id AS key FROM role WHERE id > %s ORDER BY id LIMIT %s", group),
+    "groups": ("SELECT *, id AS key FROM access_group WHERE id > %s ORDER BY id LIMIT %s", group),
     "grants": (
-        "SELECT * FROM (SELECT e.role_id, e.identity_id, e.source_type, e.source_id, i.kind, "
+        "SELECT * FROM (SELECT e.group_id, e.identity_id, e.source_type, e.source_id, i.kind, "
         "nullif(e.valid_until, 'infinity') AS until, "
-        "concat_ws('/', e.role_id, e.identity_id, e.source_type, e.source_id) AS key "
+        "concat_ws('/', e.group_id, e.identity_id, e.source_type, e.source_id) AS key "
         "FROM effective_member e JOIN identity i ON i.id = e.identity_id AND i.status = 'active' "
-        "JOIN role r ON r.id = e.role_id AND NOT r.archived WHERE e.valid_until > now()) g "
+        "JOIN access_group r ON r.id = e.group_id AND NOT r.archived "
+        "WHERE e.valid_until > now()) g "
         "WHERE key > %s ORDER BY key LIMIT %s",
         grant,
     ),

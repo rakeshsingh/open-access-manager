@@ -95,22 +95,22 @@ def import_identities(
     # Someone who leaves loses named grants and ownership for good, so a rehire
     # starts clean. Exclusions stay.
     conn.execute(
-        "UPDATE role_assignment SET valid_until = greatest(valid_from, now()), ended_by = %s "
+        "UPDATE group_assignment SET valid_until = greatest(valid_from, now()), ended_by = %s "
         "WHERE holder_identity_id = ANY(%s) AND relation <> 'excluded' AND valid_until > now()",
         (actor, ended),
     )
 
-    # Recalculate roles that name or contain these identities, and roles whose
+    # Recalculate groups that name or contain these identities, and groups whose
     # rules use a field that changed. A joiner can match any rule.
     status_changed = ended + started
     conn.execute(
-        "INSERT INTO recompute_job (role_id, cause, priority) "
-        "SELECT id, 'identity_import', %s::int FROM role r WHERE NOT archived AND ("
+        "INSERT INTO recompute_job (group_id, cause, priority) "
+        "SELECT id, 'identity_import', %s::int FROM access_group r WHERE NOT archived AND ("
         "  EXISTS (SELECT 1 FROM effective_member e "
-        "          WHERE e.role_id = r.id AND e.identity_id = ANY(%s))"
-        "  OR EXISTS (SELECT 1 FROM role_assignment a "
-        "          WHERE a.role_id = r.id AND a.holder_identity_id = ANY(%s))"
-        "  OR EXISTS (SELECT 1 FROM role_rule u WHERE u.role_id = r.id AND u.status = 'active' "
+        "          WHERE e.group_id = r.id AND e.identity_id = ANY(%s))"
+        "  OR EXISTS (SELECT 1 FROM group_assignment a "
+        "          WHERE a.group_id = r.id AND a.holder_identity_id = ANY(%s))"
+        "  OR EXISTS (SELECT 1 FROM group_rule u WHERE u.group_id = r.id AND u.status = 'active' "
         "          AND (u.fields && %s::text[] OR %s)))",
         (
             URGENT if ended else NORMAL,

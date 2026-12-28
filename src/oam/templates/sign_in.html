@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Sign in · Access Manager{% endblock %}
+{% block title %}Sign in, Access Manager{% endblock %}
 {% block main %}
 <div class="narrow">
-  <h1>Sign in to Access Manager</h1>
-  <p class="banner">Development sign-in: pick anyone, no password. Don't expose this to a network you don't trust.</p>
-  <form method="get" class="row">
+  <h1>Who do you want to be?</h1>
+  <p class="banner">This demo has no passwords. Choose an admin to see everything, or anyone else to see what they see. Keep it off networks you don't trust.</p>
+  <form method="get" class="find">
     <input type="search" name="q" value="{{ q }}" aria-label="Find a person" placeholder="Find a person">
     <button class="quiet">Search</button>
   </form>

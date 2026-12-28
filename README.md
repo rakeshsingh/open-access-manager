@@ -1,11 +1,16 @@
 # Open Access Manager
 
-Decides who belongs to which role, and why. It covers people, system accounts and AI agents.
+Decides who belongs to which group, and why. It covers people, system accounts and AI agents.
 
-- **Dynamic members:** rules such as "direct reports of X", "job family Y at level 6 or above" or "department A"
-- **Named members:** people, system accounts, agents or other roles, with optional start and end dates
-- **Owners and maintainers** for each role, held by people or by other roles
+A group is a named set of members. It holds no permissions itself: each system that reads the groups decides what a group may do there, for example by giving it a role.
+
+- **Time-bound membership:** add people, system accounts, agents or other groups for a day, a week, 30 days or until a date. Access ends by itself. You can extend it or start it later, and the home page lists what ends soon
+- **Groups you manage:** one page with every group you own, maintain or created
+- **Membership reviews:** every group shows when its members were last reviewed and by whom. Owners choose **Mark as reviewed** after checking them
+- **Rule-based membership:** people join and leave as their job changes, with rules such as "direct reports of X", "job family Y at level 6 or above" or "department A"
+- **Owners and maintainers** for each group, held by people or by other groups
 - **Exclusions** that always win
+- **High-risk groups** where everyone added needs an end date
 - **A reason for every membership**, plus an append-only audit log
 
 It needs only PostgreSQL. It doesn't sign users in to your apps or write to identity platforms. Other tools read its results through an API.
@@ -37,16 +42,26 @@ Open <http://localhost:8000> and choose the person marked **Admin**. The sample 
 
 To remove everything, including the data: `docker compose down --volumes`
 
+## Give someone access for a limited time
+
+1. Open a group and choose **Add members**. You can also choose **Give access** on the home page or on a person's page.
+2. Choose one or more people, system accounts or agents.
+3. Under **How long?**, choose today only, 1 week, 30 days, 90 days or a date. 30 days is the default.
+
+Their time left shows next to their name, with **Change end date** beside it. The group's **Time-limited** filter lists everyone whose access will end.
+
+Other systems can do the same with `POST /api/v1/groups/{id}/members` and `PUT /api/v1/assignments/{id}/end-date`.
+
 ## How it works
 
-Changes save immediately and queue a job. A background worker recalculates the affected roles and records the differences.
+Changes save immediately and queue a job. A background worker recalculates the affected groups and records the differences.
 
 | | |
 |---|---|
 | **Final members** | (rule matches + valid named members + nested members) − exclusions |
 | **Leavers and end dates** | Take effect at once, even if the worker is behind |
-| **Large removals** | Held until an owner approves, if more than 10 members and 20% of a role would go |
-| **High-risk roles** | A second person approves rules, and named members need an end date |
+| **Large removals** | Held until an owner approves, if more than 10 members and 20% of a group would go |
+| **High-risk groups** | A second person approves rules, and named members need an end date |
 | **Rehires** | Start clean: named access and ownership don't come back |
 
 Rules match people only. Add system accounts and agents by name.
@@ -55,11 +70,11 @@ Rules match people only. Add system accounts and agents by name.
 
 | | Owner | Maintainer | Everyone signed in |
 |---|---|---|---|
-| See roles and members | Yes | Yes | Yes |
-| Add or end named members, add exclusions | Yes | Yes | No |
-| Change rules, nest roles, lift exclusions, change owners, archive | Yes | No | No |
+| See groups and members | Yes | Yes | Yes |
+| Add, extend or remove members, add exclusions | Yes | Yes | No |
+| Change rules, nest groups, lift exclusions, change owners, mark members as reviewed, archive | Yes | No | No |
 
-Members of the `oam-admins` role can manage every role, and only they can create one.
+Members of the `oam-admins` group can manage every group, and only they can create one.
 
 ## Connecting other systems
 
@@ -99,7 +114,7 @@ Tests erase the database they use, so its name must contain `test`.
 - Sign-in through an identity provider (OIDC)
 - Access requests and periodic access reviews
 - Stopping agents automatically when their sponsor leaves. They're listed under **Needs attention** for now
-- Approval when a maintainer or owner adds themselves to a role
+- Approval when a maintainer or owner adds themselves to a group
 
 ## License
 

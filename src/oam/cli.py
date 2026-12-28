@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from .config import Settings
 from .db import AppError, make_pool, migrate
-from .roles import ADMIN_ROLE, _need_person, insert_role
+from .groups import ADMIN_GROUP, _need_person, insert_group
 from .worker import run_forever
 
 
@@ -62,18 +62,18 @@ def main() -> None:
 
 
 def bootstrap(conn, admin: str) -> str:
-    """Create the admin role with its first member. Does nothing the second time."""
-    if conn.execute("SELECT 1 FROM role WHERE id = %s", (ADMIN_ROLE,)).fetchone():
+    """Create the admin group with its first member. Does nothing the second time."""
+    if conn.execute("SELECT 1 FROM access_group WHERE id = %s", (ADMIN_GROUP,)).fetchone():
         return "already set up"
     _need_person(conn, admin, "admin")
-    insert_role(
-        conn, "cli", ADMIN_ROLE, "Platform admins", "high", admin,
-        "Can create roles and manage every role.",
+    insert_group(
+        conn, "cli", ADMIN_GROUP, "Platform admins", "high", admin,
+        "Can create groups and manage every group.",
     )  # fmt: skip
     # The first admin has no end date, or everyone could be locked out later.
     conn.execute(
-        "INSERT INTO role_assignment (role_id, relation, holder_identity_id, granted_by, reason) "
+        "INSERT INTO group_assignment (group_id, relation, holder_identity_id, granted_by, reason) "
         "VALUES (%s, 'member', %s, 'cli', 'First platform admin')",
-        (ADMIN_ROLE, admin),
+        (ADMIN_GROUP, admin),
     )
     return f"{admin} is now a platform admin"
